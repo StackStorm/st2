@@ -84,11 +84,11 @@ def _run_server():
         if not os.path.isfile(key_file_path):
             raise ValueError(f'Private key file "{key_file_path}" does not exist')
 
-        socket = concurrency.wrap_ssl(
-            socket, certfile=cert_file_path, keyfile=key_file_path, server_side=True
-        )
+        # TLS is handled by the WSGI server itself (see concurrency.wsgi_server)
+        ssl_kwargs = {"certfile": cert_file_path, "keyfile": key_file_path}
     else:
         scheme = "http"
+        ssl_kwargs = {}
 
     LOG.info('ST2 Auth API running in "%s" auth mode', cfg.CONF.auth.mode)
     LOG.info(
@@ -99,7 +99,9 @@ def _run_server():
         port,
     )
 
-    concurrency.wsgi_server(socket, app.setup_app(), log=LOG, log_output=False)
+    concurrency.wsgi_server(
+        socket, app.setup_app(), log=LOG, log_output=False, **ssl_kwargs
+    )
     return 0
 
 

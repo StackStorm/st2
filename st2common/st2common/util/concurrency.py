@@ -122,9 +122,30 @@ def get_subprocess_module():
 
 
 def wsgi_server(
-    socket, app, custom_pool=None, log=None, log_output=True, *args, **kwargs
+    socket,
+    app,
+    custom_pool=None,
+    log=None,
+    log_output=True,
+    certfile=None,
+    keyfile=None,
+    *args,
+    **kwargs,
 ):
+    """
+    Serve a WSGI app on the provided listening socket.
+
+    :param certfile: Path to the TLS certificate. If provided, the server serves HTTPS.
+                     The socket passed in must be a plain (not TLS wrapped) listening socket
+                     because gevent does the TLS handshake itself, per accepted connection.
+    :param keyfile: Path to the TLS private key matching ``certfile`` (can be None if the key
+                    is in the certfile).
+    """
     if _state.library == "eventlet":
+        if certfile:
+            socket = _state.eventlet.wrap_ssl(
+                socket, certfile=certfile, keyfile=keyfile, server_side=True
+            )
         _state.eventlet.wsgi.server(
             socket,
             app,
@@ -135,13 +156,20 @@ def wsgi_server(
             **kwargs,
         )
     elif _state.library == "gevent":
+        server_kwargs = {}
         # NOTE: An explicit spawn=None makes gevent run each request handler synchronously
         # inside the hub greenlet, where anything which needs to switch to the hub (DNS
         # lookup when opening a new DB connection, sleep, ...) fails with
         # BlockingSwitchOutError. Leaving spawn out gives each request its own greenlet.
-        server_kwargs = {}
         if custom_pool is not None:
             server_kwargs["spawn"] = custom_pool
+        if certfile:
+            import ssl
+
+            # Monkey patching must have happened prior to this so the context is green
+            context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+            context.load_cert_chain(certfile, keyfile)
+            server_kwargs["ssl_context"] = context
         server = _state.gevent.pywsgi.WSGIServer(socket, app, log=log, **server_kwargs)
         server.serve_forever()
     else:
@@ -383,28 +411,6 @@ def listen_server(host, port, backlog=50, **kwargs):
         sock.bind((host, port))
         sock.listen(backlog)
         return sock
-    else:
-        raise ValueError("Unsupported concurrency library")
-
-
-def wrap_ssl(socket, *args, **kwargs):
-    if _state.library == "eventlet":
-        return _state.eventlet.wrap_ssl(socket, *args, **kwargs)
-    elif _state.library == "gevent":
-        # Monkey patching in the caller module is required prior to
-        # calling wrap_ssl() or this may block.
-        import ssl
-
-        server_side = kwargs.pop("server_side", False)
-        certfile = kwargs.pop("certfile", None)
-        keyfile = kwargs.pop("keyfile", None)
-
-        protocol = ssl.PROTOCOL_TLS_SERVER if server_side else ssl.PROTOCOL_TLS_CLIENT
-        context = ssl.SSLContext(protocol)
-        if certfile:
-            context.load_cert_chain(certfile, keyfile)
-
-        return context.wrap_socket(socket, *args, server_side=server_side, **kwargs)
     else:
         raise ValueError("Unsupported concurrency library")
 
