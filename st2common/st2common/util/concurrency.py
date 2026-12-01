@@ -135,9 +135,14 @@ def wsgi_server(
             **kwargs,
         )
     elif _state.library == "gevent":
-        server = _state.gevent.pywsgi.WSGIServer(
-            socket, app, spawn=custom_pool, log=log
-        )
+        # NOTE: An explicit spawn=None makes gevent run each request handler synchronously
+        # inside the hub greenlet, where anything which needs to switch to the hub (DNS
+        # lookup when opening a new DB connection, sleep, ...) fails with
+        # BlockingSwitchOutError. Leaving spawn out gives each request its own greenlet.
+        server_kwargs = {}
+        if custom_pool is not None:
+            server_kwargs["spawn"] = custom_pool
+        server = _state.gevent.pywsgi.WSGIServer(socket, app, log=log, **server_kwargs)
         server.serve_forever()
     else:
         raise ValueError(f"Unsupported concurrency library {_state.library}")
