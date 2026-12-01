@@ -20,9 +20,13 @@ Utility functions related to masking secrets in the logs.
 from __future__ import absolute_import
 
 import six
+from oslo_config import cfg
 
 from st2common.util.deep_copy import fast_deepcopy_dict
+from st2common.constants.secrets import MASKED_ATTRIBUTES_BLACKLIST
 from st2common.constants.secrets import MASKED_ATTRIBUTE_VALUE
+
+SIMPLE_TYPES = (int, float) + six.string_types
 
 
 def get_secret_parameters(parameters):
@@ -212,3 +216,52 @@ def mask_inquiry_response(response, schema):
                 result[prop_name] = MASKED_ATTRIBUTE_VALUE
 
     return result
+
+
+def _normalize_blacklist(blacklist):
+    return {attr.lower() for attr in blacklist if isinstance(attr, six.string_types)}
+
+
+def _mask_blacklisted_value(key, value, blacklisted):
+    if isinstance(value, SIMPLE_TYPES):
+        if isinstance(key, six.string_types) and key.lower() in blacklisted:
+            return MASKED_ATTRIBUTE_VALUE
+        return value
+    if isinstance(value, dict):
+        result = fast_deepcopy_dict(value)
+        for dict_key, dict_value in six.iteritems(result):
+            result[dict_key] = _mask_blacklisted_value(
+                key=dict_key, value=dict_value, blacklisted=blacklisted
+            )
+        return result
+    if isinstance(value, list):
+        return [
+            _mask_blacklisted_value(key=key, value=item, blacklisted=blacklisted)
+            for item in value
+        ]
+    return value
+
+
+def mask_blacklisted_value(key, value, blacklisted_attribute_names):
+    """
+    Mask a value if its key matches a blacklisted attribute name (case-insensitively),
+    recursing into nested dictionaries and lists without mutating the input.
+    """
+    blacklisted = _normalize_blacklist(blacklisted_attribute_names)
+    return _mask_blacklisted_value(key=key, value=value, blacklisted=blacklisted)
+
+
+def mask_blacklisted_parameters(parameters, blacklist=None):
+    """
+    Recursively mask parameter keys matching MASKED_ATTRIBUTES_BLACKLIST or configured
+    mask_secrets_blacklist entries (case-insensitively).
+    """
+    if not isinstance(parameters, (dict, list)):
+        return parameters
+
+    if blacklist is None:
+        blacklist = MASKED_ATTRIBUTES_BLACKLIST + cfg.CONF.log.mask_secrets_blacklist
+
+    return mask_blacklisted_value(
+        key=None, value=parameters, blacklisted_attribute_names=blacklist
+    )

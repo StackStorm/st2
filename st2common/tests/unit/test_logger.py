@@ -33,6 +33,7 @@ from st2common.constants.secrets import MASKED_ATTRIBUTE_VALUE
 from st2common.models.db.action import ActionDB
 from st2common.models.db.rule import RuleDB
 from st2common.models.db.execution import ActionExecutionDB
+from st2common.models.db.liveaction import LiveActionDB
 import st2tests.config as tests_config
 
 from tests.resources.fixture import FIXTURE_PATH
@@ -512,3 +513,103 @@ class GelfLogFormatterTestCase(unittest.TestCase):
         self.assertEqual(record._blacklisted_3["key1"], "val1")
         self.assertEqual(record._blacklisted_3["blacklisted_1"], "val2")
         self.assertEqual(record._blacklisted_3["key3"], "val3")
+
+    def test_format_blacklisted_http_headers_case_insensitive(self):
+        cfg.CONF.set_override(group="log", name="mask_secrets", override=True)
+        formatter = GelfLogFormatter()
+
+        record = MockRecord()
+        record.msg = "Dispatching Action"
+        record._liveaction_db = {
+            "action": "core.http",
+            "parameters": {
+                "url": "https://example.com",
+                "headers": {
+                    "St2-Api-Key": "secret-key",
+                    "X-Auth-Token": "secret-token",
+                    "st2_auth_token": "secret-st2-token",
+                    "Content-Type": "application/json",
+                },
+            },
+        }
+
+        parsed = json.loads(formatter.format(record=record))
+        headers = parsed["_liveaction_db"]["parameters"]["headers"]
+        self.assertEqual(headers["St2-Api-Key"], MASKED_ATTRIBUTE_VALUE)
+        self.assertEqual(headers["X-Auth-Token"], MASKED_ATTRIBUTE_VALUE)
+        self.assertEqual(headers["st2_auth_token"], MASKED_ATTRIBUTE_VALUE)
+        self.assertEqual(headers["Content-Type"], "application/json")
+        self.assertEqual(
+            record._liveaction_db["parameters"]["headers"]["St2-Api-Key"], "secret-key"
+        )
+
+    @mock.patch("st2common.util.action_db.get_action_parameters_specs")
+    def test_execution_and_liveaction_mask_secrets_masks_blacklisted_headers(
+        self, mock_get_specs
+    ):
+        mock_get_specs.return_value = {
+            "url": {"type": "string", "required": True},
+            "headers": {"type": "object"},
+            "auth": {"type": "string", "secret": True},
+        }
+        raw_params = {
+            "url": "https://example.com/api",
+            "auth": "x-auth-token=secret-auth",
+            "headers": {
+                "St2-Api-Key": "secret-api-key",
+                "X-Auth-Token": "secret-auth-token",
+                "Accept": "application/json",
+            },
+        }
+
+        liveaction_db = LiveActionDB(action="core.http", parameters=raw_params)
+        masked_liveaction = liveaction_db.mask_secrets(
+            {"action": "core.http", "parameters": raw_params}
+        )
+        self.assertEqual(
+            masked_liveaction["parameters"]["auth"], MASKED_ATTRIBUTE_VALUE
+        )
+        self.assertEqual(
+            masked_liveaction["parameters"]["headers"]["St2-Api-Key"],
+            MASKED_ATTRIBUTE_VALUE,
+        )
+        self.assertEqual(
+            masked_liveaction["parameters"]["headers"]["X-Auth-Token"],
+            MASKED_ATTRIBUTE_VALUE,
+        )
+        self.assertEqual(
+            masked_liveaction["parameters"]["headers"]["Accept"], "application/json"
+        )
+
+        execution_db = ActionExecutionDB(
+            action={
+                "uid": "action:core:http",
+                "parameters": mock_get_specs.return_value,
+            },
+            runner={"name": "http-request", "runner_parameters": {}},
+            parameters=raw_params,
+            result={},
+        )
+        masked_execution = execution_db.mask_secrets(
+            {
+                "action": {
+                    "uid": "action:core:http",
+                    "parameters": mock_get_specs.return_value,
+                },
+                "runner": {"name": "http-request", "runner_parameters": {}},
+                "parameters": raw_params,
+                "result": {},
+            }
+        )
+        self.assertEqual(masked_execution["parameters"]["auth"], MASKED_ATTRIBUTE_VALUE)
+        self.assertEqual(
+            masked_execution["parameters"]["headers"]["St2-Api-Key"],
+            MASKED_ATTRIBUTE_VALUE,
+        )
+        self.assertEqual(
+            masked_execution["parameters"]["headers"]["X-Auth-Token"],
+            MASKED_ATTRIBUTE_VALUE,
+        )
+        self.assertEqual(
+            masked_execution["parameters"]["headers"]["Accept"], "application/json"
+        )

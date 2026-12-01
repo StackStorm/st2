@@ -61,9 +61,13 @@ class LoggingMiddleware(object):
         query_params = request.GET.dict_of_lists()
 
         # Mask secret / sensitive query params
-        secret_query_params = SECRET_QUERY_PARAMS + cfg.CONF.log.mask_secrets_blacklist
-        for param_name in secret_query_params:
-            if param_name in query_params:
+        secret_query_params = {
+            param.lower()
+            for param in SECRET_QUERY_PARAMS + cfg.CONF.log.mask_secrets_blacklist
+            if isinstance(param, str)
+        }
+        for param_name in list(query_params.keys()):
+            if param_name.lower() in secret_query_params:
                 query_params[param_name] = MASKED_ATTRIBUTE_VALUE
 
         # Log the incoming request

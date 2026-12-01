@@ -25,6 +25,8 @@ MASKED_ATTRIBUTES_BLACKLIST = [
     "secret",
     "credentials",
     "st2_auth_token",
+    "st2-api-key",
+    "x-auth-token",
 ]
 
 # Value with which the masked attribute values are replaced
