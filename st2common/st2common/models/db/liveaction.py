@@ -26,6 +26,7 @@ from st2common.fields import ComplexDateTimeField
 from st2common.fields import JSONDictEscapedFieldCompatibilityField
 from st2common.util import date as date_utils
 from st2common.util.secrets import get_secret_parameters
+from st2common.util.secrets import mask_blacklisted_parameters
 from st2common.util.secrets import mask_secret_parameters
 
 __all__ = [
@@ -115,6 +116,9 @@ class LiveActionDB(stormbase.StormFoundationDB):
         secret_parameters = get_secret_parameters(parameters=parameters)
         result["parameters"] = mask_secret_parameters(
             parameters=execution_parameters, secret_parameters=secret_parameters
+        )
+        result["parameters"] = mask_blacklisted_parameters(
+            parameters=result["parameters"]
         )
         if result.get("action", "") == "st2.inquiry.respond":
             # In this case, this execution is just a plain python action, not

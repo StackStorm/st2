@@ -25,11 +25,12 @@ from oslo_config import cfg
 
 from st2common.constants.secrets import MASKED_ATTRIBUTES_BLACKLIST
 from st2common.constants.secrets import MASKED_ATTRIBUTE_VALUE
-from st2common.util.deep_copy import fast_deepcopy_dict
+from st2common.util.secrets import mask_blacklisted_value
 
 __all__ = [
     "ConsoleLogFormatter",
     "GelfLogFormatter",
+    "MASKED_ATTRIBUTE_VALUE",
 ]
 
 SIMPLE_TYPES = (int, float) + six.string_types
@@ -81,18 +82,11 @@ def process_attribute_value(key, value):
         MASKED_ATTRIBUTES_BLACKLIST + cfg.CONF.log.mask_secrets_blacklist
     )
 
-    # NOTE: This can be expensive when processing large dicts or objects
-    if isinstance(value, SIMPLE_TYPES):
-        if key in blacklisted_attribute_names:
-            value = MASKED_ATTRIBUTE_VALUE
-    elif isinstance(value, dict):
-        # Note: We don't want to modify the original value
-        value = fast_deepcopy_dict(value)
-
-        for dict_key, dict_value in six.iteritems(value):
-            value[dict_key] = process_attribute_value(key=dict_key, value=dict_value)
-
-    return value
+    return mask_blacklisted_value(
+        key=key,
+        value=value,
+        blacklisted_attribute_names=blacklisted_attribute_names,
+    )
 
 
 class ObjectJSONEncoder(json.JSONEncoder):
