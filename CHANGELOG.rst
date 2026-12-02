@@ -22,6 +22,7 @@ Redis       8.6
 
 Fixed
 ~~~~~
+* Mask ``st2-api-key``, ``x-auth-token``, and blacklisted parameter keys case-insensitively in logs and action execution API responses. #5804
 * Fix ``TypeError`` when displaying help for actions whose parameters have no ``description`` key. #6375
 * Fix utf-8 encode before checking paramter max size #6352
 * Fix stuck running workflow tasks #6398 (by @guzzijones12@gmail.com)

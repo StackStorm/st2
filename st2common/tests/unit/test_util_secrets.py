@@ -16,6 +16,9 @@
 from __future__ import absolute_import
 import unittest
 
+import mock
+from oslo_config import cfg
+
 from st2common.constants.secrets import MASKED_ATTRIBUTE_VALUE
 from st2common.util import secrets
 
@@ -871,3 +874,46 @@ class SecretUtilsTestCase(unittest.TestCase):
             "arg_secret_object": MASKED_ATTRIBUTE_VALUE,
         }
         self.assertEqual(expected, result)
+
+    def test_mask_blacklisted_parameters_http_headers_case_insensitive(self):
+        parameters = {
+            "url": "https://st2.example.com/api/v1/executions",
+            "method": "GET",
+            "headers": {
+                "Accept": "application/json",
+                "St2-Api-Key": "super-secret-api-key",
+                "st2-api-key": "lower-api-key",
+                "X-Auth-Token": "mixed-case-token",
+                "st2_auth_token": "session-token",
+            },
+            "items": [{"x-auth-token": "nested-token", "keep": "ok"}],
+        }
+
+        with mock.patch.object(cfg, "CONF") as mock_conf:
+            mock_conf.log.mask_secrets_blacklist = ["X-Custom-Secret"]
+            parameters["headers"]["x-custom-secret"] = "custom-val"
+            result = secrets.mask_blacklisted_parameters(parameters)
+
+        self.assertEqual(
+            result,
+            {
+                "url": "https://st2.example.com/api/v1/executions",
+                "method": "GET",
+                "headers": {
+                    "Accept": "application/json",
+                    "St2-Api-Key": MASKED_ATTRIBUTE_VALUE,
+                    "st2-api-key": MASKED_ATTRIBUTE_VALUE,
+                    "X-Auth-Token": MASKED_ATTRIBUTE_VALUE,
+                    "st2_auth_token": MASKED_ATTRIBUTE_VALUE,
+                    "x-custom-secret": MASKED_ATTRIBUTE_VALUE,
+                },
+                "items": [
+                    {
+                        "x-auth-token": MASKED_ATTRIBUTE_VALUE,
+                        "keep": "ok",
+                    }
+                ],
+            },
+        )
+        # Ensure original parameters dict is not mutated.
+        self.assertEqual(parameters["headers"]["St2-Api-Key"], "super-secret-api-key")

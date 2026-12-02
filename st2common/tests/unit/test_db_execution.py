@@ -209,6 +209,46 @@ class ActionExecutionModelTest(DbTestCase):
             masked["result"]["result"]["os_non_secret_param"], "not_to_be_masked"
         )
 
+    def test_execution_blacklisted_header_parameters_masked(self):
+        created = ActionExecutionDB(
+            action={
+                "uid": "action:core:http",
+                "output_schema": {},
+                "parameters": {"auth": {"type": "string", "secret": True}},
+            },
+            runner={
+                "name": "http-request",
+                "runner_parameters": {
+                    "url": {"type": "string", "required": True},
+                    "headers": {"type": "object"},
+                },
+            },
+            liveaction_id="liveaction_http",
+            status="succeeded",
+            parameters={
+                "url": "https://example.com",
+                "auth": "x-auth-token=secret",
+                "headers": {
+                    "St2-Api-Key": "secret-key",
+                    "X-Auth-Token": "secret-token",
+                    "Accept": "application/json",
+                },
+            },
+            result={},
+        )
+        saved = self._save_execution(created)
+        retrieved = ActionExecution.get_by_id(saved.id)
+        masked = retrieved.mask_secrets(retrieved.to_serializable_dict())
+        self.assertEqual(masked["parameters"]["auth"], MASKED_ATTRIBUTE_VALUE)
+        self.assertEqual(
+            masked["parameters"]["headers"]["St2-Api-Key"], MASKED_ATTRIBUTE_VALUE
+        )
+        self.assertEqual(
+            masked["parameters"]["headers"]["X-Auth-Token"], MASKED_ATTRIBUTE_VALUE
+        )
+        self.assertEqual(masked["parameters"]["headers"]["Accept"], "application/json")
+        self._delete([retrieved])
+
     @staticmethod
     def _save_execution(execution):
         return ActionExecution.add_or_update(execution)

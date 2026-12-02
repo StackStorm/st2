@@ -26,6 +26,7 @@ from st2common.fields import ComplexDateTimeField
 from st2common.util import date as date_utils
 from st2common.util import output_schema
 from st2common.util.secrets import get_secret_parameters
+from st2common.util.secrets import mask_blacklisted_parameters
 from st2common.util.secrets import mask_inquiry_response
 from st2common.util.secrets import mask_secret_parameters
 from st2common.constants.types import ResourceType
@@ -127,6 +128,9 @@ class ActionExecutionDB(stormbase.StormFoundationDB):
         secret_parameters = get_secret_parameters(parameters=parameters)
         result["parameters"] = mask_secret_parameters(
             parameters=result.get("parameters", {}), secret_parameters=secret_parameters
+        )
+        result["parameters"] = mask_blacklisted_parameters(
+            parameters=result["parameters"]
         )
         output_value = ActionExecutionDB.result.parse_field_value(result["result"])
         masked_output_value = output_schema.mask_secret_output(result, output_value)
