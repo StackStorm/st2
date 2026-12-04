@@ -122,9 +122,30 @@ def get_subprocess_module():
 
 
 def wsgi_server(
-    socket, app, custom_pool=None, log=None, log_output=True, *args, **kwargs
+    socket,
+    app,
+    custom_pool=None,
+    log=None,
+    log_output=True,
+    certfile=None,
+    keyfile=None,
+    *args,
+    **kwargs,
 ):
+    """
+    Serve a WSGI app on the provided listening socket.
+
+    :param certfile: Path to the TLS certificate. If provided, the server serves HTTPS.
+                     The socket passed in must be a plain (not TLS wrapped) listening socket
+                     because gevent does the TLS handshake itself, per accepted connection.
+    :param keyfile: Path to the TLS private key matching ``certfile`` (can be None if the key
+                    is in the certfile).
+    """
     if _state.library == "eventlet":
+        if certfile:
+            socket = _state.eventlet.wrap_ssl(
+                socket, certfile=certfile, keyfile=keyfile, server_side=True
+            )
         _state.eventlet.wsgi.server(
             socket,
             app,
@@ -135,9 +156,21 @@ def wsgi_server(
             **kwargs,
         )
     elif _state.library == "gevent":
-        server = _state.gevent.pywsgi.WSGIServer(
-            socket, app, spawn=custom_pool, log=log
-        )
+        server_kwargs = {}
+        # NOTE: An explicit spawn=None makes gevent run each request handler synchronously
+        # inside the hub greenlet, where anything which needs to switch to the hub (DNS
+        # lookup when opening a new DB connection, sleep, ...) fails with
+        # BlockingSwitchOutError. Leaving spawn out gives each request its own greenlet.
+        if custom_pool is not None:
+            server_kwargs["spawn"] = custom_pool
+        if certfile:
+            import ssl
+
+            # Monkey patching must have happened prior to this so the context is green
+            context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+            context.load_cert_chain(certfile, keyfile)
+            server_kwargs["ssl_context"] = context
+        server = _state.gevent.pywsgi.WSGIServer(socket, app, log=log, **server_kwargs)
         server.serve_forever()
     else:
         raise ValueError(f"Unsupported concurrency library {_state.library}")
@@ -383,6 +416,8 @@ def listen_server(host, port, backlog=50, **kwargs):
 
 
 def wrap_ssl(socket, *args, **kwargs):
+    # NOTE: Do not use this to wrap the listening socket of a WSGI server, pass certfile and
+    # keyfile to wsgi_server() instead. gevent's WSGIServer refuses an already wrapped socket.
     if _state.library == "eventlet":
         return _state.eventlet.wrap_ssl(socket, *args, **kwargs)
     elif _state.library == "gevent":
