@@ -185,6 +185,8 @@ class ResourceManager(object):
         cacert: Optional[str] = None,
         debug: bool = False,
         basic_auth: Optional[Tuple[str, str]] = None,
+        timeout: Optional[float] = None,
+        retries: Optional[int] = None,
     ):
         """
         :param resource: Name of the resource to operate on.
@@ -193,6 +195,8 @@ class ResourceManager(object):
         :param debug: True to enable debug mode where additional debug information will be logged.
         :param basic_auth: Optional additional basic auth credentials in tuple(username, password)
                            notation.
+        :param timeout: Optional number of seconds to wait for the server (see HTTPClient).
+        :param retries: Optional number of times a failed request is retried (see HTTPClient).
         """
         self.resource = resource
         self.endpoint = endpoint
@@ -200,7 +204,12 @@ class ResourceManager(object):
         self.debug = debug
         self.basic_auth = basic_auth
         self.client = httpclient.HTTPClient(
-            endpoint, cacert=cacert, debug=debug, basic_auth=basic_auth
+            endpoint,
+            cacert=cacert,
+            debug=debug,
+            basic_auth=basic_auth,
+            timeout=timeout,
+            retries=retries,
         )
 
     @staticmethod
@@ -739,13 +748,23 @@ class WebhookManager(ResourceManager):
 
 
 class StreamManager(ResourceManager):
-    def __init__(self, endpoint, cacert=None, debug=False, basic_auth=None):
+    def __init__(
+        self,
+        endpoint,
+        cacert=None,
+        debug=False,
+        basic_auth=None,
+        timeout=None,
+        retries=None,
+    ):
         super(StreamManager, self).__init__(
             resource=None,
             endpoint=endpoint,
             cacert=cacert,
             debug=debug,
             basic_auth=basic_auth,
+            timeout=timeout,
+            retries=retries,
         )
         self._url = httpclient.get_url_without_trailing_slash(endpoint) + "/stream"
 
@@ -798,12 +817,19 @@ class StreamManager(ResourceManager):
 
 
 class WorkflowManager(object):
-    def __init__(self, endpoint, cacert, debug, basic_auth=None):
+    def __init__(
+        self, endpoint, cacert, debug, basic_auth=None, timeout=None, retries=None
+    ):
         self.debug = debug
         self.cacert = cacert
         self.endpoint = endpoint + "/workflows"
         self.client = httpclient.HTTPClient(
-            root=self.endpoint, cacert=cacert, debug=debug, basic_auth=basic_auth
+            root=self.endpoint,
+            cacert=cacert,
+            debug=debug,
+            basic_auth=basic_auth,
+            timeout=timeout,
+            retries=retries,
         )
 
     @staticmethod

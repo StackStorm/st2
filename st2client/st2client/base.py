@@ -61,6 +61,8 @@ CONFIG_OPTION_TO_CLIENT_KWARGS_MAP = {
     "api_version": ["general", "api_version"],
     "api_key": ["credentials", "api_key"],
     "cacert": ["general", "cacert"],
+    "timeout": ["general", "http_timeout"],
+    "retries": ["general", "http_retries"],
     "debug": ["cli", "debug"],
     "basic_auth": ["credentials", "basic_auth"],
 }
@@ -101,6 +103,8 @@ class BaseCLIApp(object):
                 cli_options["cacert"] = True
             elif cli_options["cacert"].lower() in ["false", "0", "f", "no"]:
                 cli_options["cacert"] = False
+        cli_options["timeout"] = getattr(args, "http_timeout", None)
+        cli_options["retries"] = getattr(args, "http_retries", None)
         config_file_options = self._get_config_file_options(args=args)
 
         kwargs = {}
@@ -402,6 +406,8 @@ class BaseCLIApp(object):
             client.endpoints["auth"],
             cacert=client.cacert,
             debug=client.debug,
+            timeout=client.timeout,
+            retries=client.retries,
         )
         instance = models.Token()
         instance = manager.create(instance, auth=(username, password))
