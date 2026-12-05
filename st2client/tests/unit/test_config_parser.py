@@ -61,6 +61,8 @@ class CLIConfigParserTestCase(unittest.TestCase):
                 "base_url": "http://127.0.0.1",
                 "api_version": "v1",
                 "cacert": "cacartpath",
+                "http_timeout": 30.5,
+                "http_retries": 5,
                 "silence_ssl_warnings": False,
                 "silence_schema_output": True,
             },

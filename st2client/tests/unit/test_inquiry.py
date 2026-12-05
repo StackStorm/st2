@@ -126,7 +126,7 @@ INQUIRY_MULTIPLE = {
 
 class TestInquirySubcommands(TestInquiryBase):
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(
             return_value=base.FakeResponse(json.dumps(INQUIRY_1), 200, "OK")
@@ -140,7 +140,7 @@ class TestInquirySubcommands(TestInquiryBase):
         self.assertEqual(retcode, 0)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(
             return_value=base.FakeResponse(json.dumps({}), 404, "NOT FOUND")
@@ -159,7 +159,7 @@ class TestInquirySubcommands(TestInquiryBase):
         self.assertEqual(retcode, 1)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(
             return_value=(
@@ -177,7 +177,7 @@ class TestInquirySubcommands(TestInquiryBase):
         self.assertEqual(self.stdout.getvalue().count("1440"), 1)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(
             return_value=(
@@ -201,7 +201,7 @@ class TestInquirySubcommands(TestInquiryBase):
         )
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(
             return_value=(
@@ -216,14 +216,14 @@ class TestInquirySubcommands(TestInquiryBase):
         self.assertEqual(retcode, 0)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(
             return_value=(base.FakeResponse(json.dumps(INQUIRY_1), 200, "OK"))
         ),
     )
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=(
@@ -245,14 +245,14 @@ class TestInquirySubcommands(TestInquiryBase):
         self.assertEqual(retcode, 0)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(
             return_value=(base.FakeResponse(json.dumps(INQUIRY_1), 200, "OK"))
         ),
     )
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=(
@@ -271,14 +271,14 @@ class TestInquirySubcommands(TestInquiryBase):
         self.assertEqual(retcode, 0)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(
             return_value=(base.FakeResponse(json.dumps(INQUIRY_1), 200, "OK"))
         ),
     )
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=(
@@ -296,7 +296,7 @@ class TestInquirySubcommands(TestInquiryBase):
         )
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(
             return_value=base.FakeResponse(json.dumps({}), 404, "NOT FOUND")
@@ -314,7 +314,7 @@ class TestInquirySubcommands(TestInquiryBase):
         )
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(
             return_value=(

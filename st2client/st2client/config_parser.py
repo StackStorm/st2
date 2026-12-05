@@ -47,6 +47,10 @@ CONFIG_FILE_OPTIONS = {
         "base_url": {"type": "string", "default": None},
         "api_version": {"type": "string", "default": None},
         "cacert": {"type": "string", "default": None},
+        # Seconds to wait for the StackStorm API, both to connect and for each reply
+        "http_timeout": {"type": "float", "default": None},
+        # How many times a failed HTTP request to the StackStorm API is retried
+        "http_retries": {"type": "int", "default": None},
         "silence_ssl_warnings": {"type": "bool", "default": False},
         "silence_schema_output": {"type": "bool", "default": True},
     },

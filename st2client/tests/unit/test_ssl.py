@@ -23,9 +23,13 @@ import logging
 
 from tests import base
 from st2client import shell
+from st2client.utils.httpclient import DEFAULT_HTTP_CONNECT_TIMEOUT
 
 
 LOG = logging.getLogger(__name__)
+
+# Timeout HTTPClient passes to requests when none is configured: (connect, read)
+HTTP_TIMEOUT = (DEFAULT_HTTP_CONNECT_TIMEOUT, None)
 
 USERNAME = "stanley"
 PASSWORD = "ShhhDontTell"
@@ -70,17 +74,19 @@ class TestHttps(base.BaseCLITestCase):
         os.unlink(self.cacert_path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "post",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps({}), 200, "OK")),
     )
     def test_decorate_https_without_cacert(self):
         self.shell.run(["auth", USERNAME, "-p", PASSWORD])
         kwargs = {"verify": False, "headers": HEADERS, "auth": (USERNAME, PASSWORD)}
-        requests.post.assert_called_with(AUTH_URL, json.dumps({}), **kwargs)
+        requests.Session.post.assert_called_with(
+            AUTH_URL, json.dumps({}), timeout=HTTP_TIMEOUT, **kwargs
+        )
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "post",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps({}), 200, "OK")),
     )
@@ -91,10 +97,12 @@ class TestHttps(base.BaseCLITestCase):
             "headers": HEADERS,
             "auth": (USERNAME, PASSWORD),
         }
-        requests.post.assert_called_with(AUTH_URL, json.dumps({}), **kwargs)
+        requests.Session.post.assert_called_with(
+            AUTH_URL, json.dumps({}), timeout=HTTP_TIMEOUT, **kwargs
+        )
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "post",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps({}), 200, "OK")),
     )
@@ -106,32 +114,34 @@ class TestHttps(base.BaseCLITestCase):
             "headers": HEADERS,
             "auth": (USERNAME, PASSWORD),
         }
-        requests.post.assert_called_with(AUTH_URL, json.dumps({}), **kwargs)
+        requests.Session.post.assert_called_with(
+            AUTH_URL, json.dumps({}), timeout=HTTP_TIMEOUT, **kwargs
+        )
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps([]), 200, "OK")),
     )
     def test_decorate_http_without_cacert(self):
         self.shell.run(["rule", "list"])
-        requests.get.assert_called_with(GET_RULES_URL)
+        requests.Session.get.assert_called_with(GET_RULES_URL, timeout=HTTP_TIMEOUT)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps({}), 200, "OK")),
     )
     def test_decorate_http_with_cacert_from_cli(self):
         self.shell.run(["--cacert", self.cacert_path, "rule", "list"])
-        requests.get.assert_called_with(GET_RULES_URL)
+        requests.Session.get.assert_called_with(GET_RULES_URL, timeout=HTTP_TIMEOUT)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps({}), 200, "OK")),
     )
     def test_decorate_http_with_cacert_from_env(self):
         os.environ["ST2_CACERT"] = self.cacert_path
         self.shell.run(["rule", "list"])
-        requests.get.assert_called_with(GET_RULES_URL)
+        requests.Session.get.assert_called_with(GET_RULES_URL, timeout=HTTP_TIMEOUT)

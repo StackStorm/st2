@@ -52,6 +52,52 @@ DEFAULT_BASE_URL = "http://127.0.0.1"
 DEFAULT_API_VERSION = "v1"
 
 
+def get_http_timeout(value):
+    """
+    Validate the HTTP timeout given as an argument, an environment variable or a config option.
+
+    :rtype: ``float`` or ``None`` when no timeout was given.
+    """
+    if value is None or value == "":
+        return None
+
+    try:
+        timeout = float(value)
+    except (TypeError, ValueError):
+        timeout = None
+
+    if timeout is None or not timeout > 0:
+        raise ValueError(
+            'HTTP timeout needs to be a number of seconds greater than 0, got "%s"'
+            % (value)
+        )
+
+    return timeout
+
+
+def get_http_retries(value):
+    """
+    Validate the number of HTTP retries given as an argument, an environment variable or a
+    config option.
+
+    :rtype: ``int`` or ``None`` when no number of retries was given.
+    """
+    if value is None or value == "":
+        return None
+
+    try:
+        retries = int(value)
+    except (TypeError, ValueError):
+        retries = None
+
+    if retries is None or retries < 0:
+        raise ValueError(
+            'HTTP retries needs to be a whole number, 0 or greater, got "%s"' % (value)
+        )
+
+    return retries
+
+
 class Client(object):
     def __init__(
         self,
@@ -65,6 +111,8 @@ class Client(object):
         token=None,
         api_key=None,
         basic_auth=None,
+        timeout=None,
+        retries=None,
     ):
         # Get CLI options. If not given, then try to get it from the environment.
         self.endpoints = dict()
@@ -143,6 +191,16 @@ class Client(object):
         else:
             self.basic_auth = None
 
+        # Timeout and retries used for every HTTP request to the StackStorm API. When not given,
+        # httpclient.HTTPClient defaults are used.
+        if timeout is None:
+            timeout = os.environ.get("ST2_HTTP_TIMEOUT", None)
+        self.timeout = get_http_timeout(timeout)
+
+        if retries is None:
+            retries = os.environ.get("ST2_HTTP_RETRIES", None)
+        self.retries = get_http_retries(retries)
+
         # Instantiate resource managers and assign appropriate API endpoint.
         self.managers = dict()
         self.managers["Token"] = ResourceManager(
@@ -151,6 +209,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["RunnerType"] = ResourceManager(
             models.RunnerType,
@@ -158,6 +218,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Action"] = ActionResourceManager(
             models.Action,
@@ -165,6 +227,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["ActionAlias"] = ActionAliasResourceManager(
             models.ActionAlias,
@@ -172,6 +236,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["ActionAliasExecution"] = ActionAliasExecutionManager(
             models.ActionAliasExecution,
@@ -179,6 +245,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["ApiKey"] = ResourceManager(
             models.ApiKey,
@@ -186,6 +254,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Config"] = ConfigManager(
             models.Config,
@@ -193,6 +263,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["ConfigSchema"] = ResourceManager(
             models.ConfigSchema,
@@ -200,6 +272,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Execution"] = ExecutionResourceManager(
             models.Execution,
@@ -207,6 +281,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         # NOTE: LiveAction has been deprecated in favor of Execution. It will be left here for
         # backward compatibility reasons until v3.2.0
@@ -217,6 +293,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Pack"] = PackResourceManager(
             models.Pack,
@@ -224,6 +302,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Policy"] = ResourceManager(
             models.Policy,
@@ -231,6 +311,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["PolicyType"] = ResourceManager(
             models.PolicyType,
@@ -238,6 +320,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Rule"] = ResourceManager(
             models.Rule,
@@ -245,6 +329,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Sensor"] = ResourceManager(
             models.Sensor,
@@ -252,6 +338,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["TriggerType"] = ResourceManager(
             models.TriggerType,
@@ -259,6 +347,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Trigger"] = ResourceManager(
             models.Trigger,
@@ -266,6 +356,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["TriggerInstance"] = TriggerInstanceResourceManager(
             models.TriggerInstance,
@@ -273,6 +365,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["KeyValuePair"] = KeyValuePairResourceManager(
             models.KeyValuePair,
@@ -280,6 +374,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Webhook"] = WebhookManager(
             models.Webhook,
@@ -287,6 +383,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Timer"] = ResourceManager(
             models.Timer,
@@ -294,6 +392,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Trace"] = ResourceManager(
             models.Trace,
@@ -301,6 +401,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["RuleEnforcement"] = ResourceManager(
             models.RuleEnforcement,
@@ -308,18 +410,24 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Stream"] = StreamManager(
             self.endpoints["stream"],
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["Workflow"] = WorkflowManager(
             self.endpoints["api"],
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
 
         # Service Registry
@@ -329,6 +437,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
 
         self.managers["ServiceRegistryMembers"] = ServiceRegistryMembersManager(
@@ -337,6 +447,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
 
         # RBAC
@@ -346,6 +458,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         self.managers["UserRoleAssignment"] = ResourceManager(
             models.UserRoleAssignment,
@@ -353,6 +467,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
 
     @add_auth_token_to_kwargs_from_env
@@ -368,6 +484,8 @@ class Client(object):
             cacert=self.cacert,
             debug=self.debug,
             basic_auth=self.basic_auth,
+            timeout=self.timeout,
+            retries=self.retries,
         )
         response = client.get(url=url, **kwargs)
 
