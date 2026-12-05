@@ -47,7 +47,7 @@ Added
   responses only for requests which are safe to send again (never ``POST``). Defaults: 3 retries
   and a 10 second connect timeout. Configurable with ``--http-retries`` / ``--http-timeout``,
   ``ST2_HTTP_RETRIES`` / ``ST2_HTTP_TIMEOUT`` or ``http_retries`` / ``http_timeout`` in the
-  ``[general]`` section of the CLI config. #3257 (by @Vipulucc115)
+  ``[general]`` section of the CLI config. #6428 (by @Vipulucc115)
 
 3.9.0 - October 10, 2025
 ------------------------
