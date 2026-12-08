@@ -15,14 +15,80 @@
 
 from __future__ import absolute_import
 
+import http.cookiejar
 import json
 import logging
 from shlex import quote
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 
 LOG = logging.getLogger(__name__)
+
+# How many times a failed request is retried before the error is reported.
+DEFAULT_HTTP_RETRIES = 3
+
+# Seconds to wait while connecting to the StackStorm server. There is no default limit on
+# waiting for the reply, because some API calls (e.g. installing a pack) are slow on purpose.
+DEFAULT_HTTP_CONNECT_TIMEOUT = 10
+
+# The first retry happens at once, then the waits double: 1s, 2s, 4s, ...
+DEFAULT_HTTP_RETRY_BACKOFF_FACTOR = 0.5
+
+# Never wait longer than this between retries, even if the server's Retry-After asks for more.
+MAX_HTTP_RETRY_AFTER = 30
+
+# Sending these again can't create anything twice on the server. POST and PATCH are left out:
+# a POST that timed out may already have started an execution.
+IDEMPOTENT_METHODS = frozenset(["DELETE", "GET", "HEAD", "OPTIONS", "PUT"])
+
+# "Temporarily unavailable" answers from the server, or from a proxy in front of it.
+RETRY_STATUS_CODES = frozenset([502, 503, 504])
+
+
+class HTTPRetry(Retry):
+    """
+    urllib3 Retry which caps how long a Retry-After header can make the client wait.
+    """
+
+    def parse_retry_after(self, retry_after):
+        return min(
+            super(HTTPRetry, self).parse_retry_after(retry_after), MAX_HTTP_RETRY_AFTER
+        )
+
+
+def get_http_retry(retries, backoff_factor=None):
+    """
+    Return the retry rules used for every request made by HTTPClient.
+
+    - Connection errors are retried for every method: the request never reached the server.
+    - Read errors and 502 / 503 / 504 responses are only retried for idempotent methods.
+    - Other errors (e.g. an invalid SSL certificate) are not retried, retrying wouldn't help.
+    - When the retries run out on a bad status code, the last response is returned (not raised),
+      so callers report the error exactly as they did before retries existed.
+
+    :param retries: How many times to retry. 0 disables retrying.
+    :type retries: ``int``
+
+    :param backoff_factor: Defaults to DEFAULT_HTTP_RETRY_BACKOFF_FACTOR.
+    :type backoff_factor: ``float``
+
+    :rtype: :class:`urllib3.util.retry.Retry`
+    """
+    if backoff_factor is None:
+        backoff_factor = DEFAULT_HTTP_RETRY_BACKOFF_FACTOR
+
+    return HTTPRetry(
+        total=retries,
+        other=0,
+        allowed_methods=IDEMPOTENT_METHODS,
+        status_forcelist=RETRY_STATUS_CODES,
+        backoff_factor=backoff_factor,
+        respect_retry_after_header=True,
+        raise_on_status=False,
+    )
 
 
 def add_ssl_verify_to_kwargs(func):
@@ -30,6 +96,20 @@ def add_ssl_verify_to_kwargs(func):
         if isinstance(args[0], HTTPClient) and "https" in getattr(args[0], "root", ""):
             cacert = getattr(args[0], "cacert", None)
             kwargs["verify"] = cacert if cacert is not None else False
+        return func(*args, **kwargs)
+
+    return decorate
+
+
+def add_timeout_to_kwargs(func):
+    """
+    Add the HTTPClient's "timeout" to the kwargs passed to the requests method, unless the
+    caller passed one.
+    """
+
+    def decorate(*args, **kwargs):
+        if isinstance(args[0], HTTPClient):
+            kwargs.setdefault("timeout", args[0].timeout)
         return func(*args, **kwargs)
 
     return decorate
@@ -107,60 +187,106 @@ def get_url_without_trailing_slash(value):
 
 
 class HTTPClient(object):
-    def __init__(self, root, cacert=None, debug=False, basic_auth=None):
+    def __init__(
+        self,
+        root,
+        cacert=None,
+        debug=False,
+        basic_auth=None,
+        timeout=None,
+        retries=None,
+    ):
+        """
+        :param timeout: Seconds to wait for the server, both to connect and for each reply.
+                        Defaults to DEFAULT_HTTP_CONNECT_TIMEOUT to connect and no limit on
+                        the reply.
+        :type timeout: ``float``
+
+        :param retries: How many times a failed request is retried. Defaults to
+                        DEFAULT_HTTP_RETRIES. 0 disables retrying.
+        :type retries: ``int``
+        """
         self.root = get_url_without_trailing_slash(root)
         self.cacert = cacert
         self.debug = debug
         self.basic_auth = basic_auth
 
+        if timeout is None:
+            # (connect timeout, read timeout)
+            timeout = (DEFAULT_HTTP_CONNECT_TIMEOUT, None)
+        self.timeout = timeout
+
+        self.retries = retries if retries is not None else DEFAULT_HTTP_RETRIES
+        self.session = self._get_session()
+
+    def _get_session(self):
+        session = requests.Session()
+
+        # Keep requests independent of each other, as they were before a session was used:
+        # don't store cookies the API sets (e.g. auth-token) and send them on later requests.
+        session.cookies.set_policy(
+            http.cookiejar.DefaultCookiePolicy(allowed_domains=[])
+        )
+
+        adapter = HTTPAdapter(max_retries=get_http_retry(self.retries))
+        session.mount("http://", adapter)
+        session.mount("https://", adapter)
+        return session
+
     @add_ssl_verify_to_kwargs
+    @add_timeout_to_kwargs
     @add_auth_token_to_headers
     @add_basic_auth_creds_to_kwargs
     def get(self, url, **kwargs):
-        response = requests.get(self.root + url, **kwargs)
+        response = self.session.get(self.root + url, **kwargs)
         response = self._response_hook(response=response)
         return response
 
     @add_ssl_verify_to_kwargs
+    @add_timeout_to_kwargs
     @add_auth_token_to_headers
     @add_json_content_type_to_headers
     @add_basic_auth_creds_to_kwargs
     def post(self, url, data, **kwargs):
-        response = requests.post(self.root + url, json.dumps(data), **kwargs)
+        response = self.session.post(self.root + url, json.dumps(data), **kwargs)
         response = self._response_hook(response=response)
         return response
 
     @add_ssl_verify_to_kwargs
+    @add_timeout_to_kwargs
     @add_auth_token_to_headers
     @add_basic_auth_creds_to_kwargs
     def post_raw(self, url, data, **kwargs):
-        response = requests.post(self.root + url, data, **kwargs)
+        response = self.session.post(self.root + url, data, **kwargs)
         response = self._response_hook(response=response)
         return response
 
     @add_ssl_verify_to_kwargs
+    @add_timeout_to_kwargs
     @add_auth_token_to_headers
     @add_json_content_type_to_headers
     @add_basic_auth_creds_to_kwargs
     def put(self, url, data, **kwargs):
-        response = requests.put(self.root + url, json.dumps(data), **kwargs)
+        response = self.session.put(self.root + url, json.dumps(data), **kwargs)
         response = self._response_hook(response=response)
         return response
 
     @add_ssl_verify_to_kwargs
+    @add_timeout_to_kwargs
     @add_auth_token_to_headers
     @add_json_content_type_to_headers
     @add_basic_auth_creds_to_kwargs
     def patch(self, url, data, **kwargs):
-        response = requests.patch(self.root + url, data, **kwargs)
+        response = self.session.patch(self.root + url, data, **kwargs)
         response = self._response_hook(response=response)
         return response
 
     @add_ssl_verify_to_kwargs
+    @add_timeout_to_kwargs
     @add_auth_token_to_headers
     @add_basic_auth_creds_to_kwargs
     def delete(self, url, **kwargs):
-        response = requests.delete(self.root + url, **kwargs)
+        response = self.session.delete(self.root + url, **kwargs)
         response = self._response_hook(response=response)
         return response
 

@@ -30,12 +30,16 @@ from st2client import shell
 from st2client.models.core import add_auth_token_to_kwargs_from_env
 from st2client.commands.resource import add_auth_token_to_kwargs_from_cli
 from st2client.utils.httpclient import (
+    DEFAULT_HTTP_CONNECT_TIMEOUT,
     add_auth_token_to_headers,
     add_json_content_type_to_headers,
 )
 
 
 LOG = logging.getLogger(__name__)
+
+# Timeout HTTPClient passes to requests when none is configured: (connect, read)
+HTTP_TIMEOUT = (DEFAULT_HTTP_CONNECT_TIMEOUT, None)
 
 if six.PY3:
     RULE = {
@@ -130,7 +134,7 @@ class TestLoginPasswordAndConfig(TestLoginBase):
     }
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "post",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(TOKEN), 200, "OK")),
     )
@@ -178,12 +182,12 @@ class TestLoginIntPwdAndConfig(TestLoginBase):
     }
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "post",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(TOKEN), 200, "OK")),
     )
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps({}), 200, "OK")),
     )
@@ -202,8 +206,11 @@ class TestLoginIntPwdAndConfig(TestLoginBase):
             "headers": {"content-type": "application/json"},
             "auth": ("st2admin", "Password1!"),
         }
-        requests.post.assert_called_with(
-            "http://127.0.0.1:9100/tokens", "{}", **expected_kwargs
+        requests.Session.post.assert_called_with(
+            "http://127.0.0.1:9100/tokens",
+            "{}",
+            timeout=HTTP_TIMEOUT,
+            **expected_kwargs,
         )
 
         # Check file permissions
@@ -232,8 +239,8 @@ class TestLoginIntPwdAndConfig(TestLoginBase):
             "headers": {"X-Auth-Token": self.TOKEN["token"]},
             "params": {"include_attributes": "ref,name,description,version,author"},
         }
-        requests.get.assert_called_with(
-            "http://127.0.0.1:9101/v1/packs", **expected_kwargs
+        requests.Session.get.assert_called_with(
+            "http://127.0.0.1:9101/v1/packs", timeout=HTTP_TIMEOUT, **expected_kwargs
         )
 
 
@@ -250,7 +257,7 @@ class TestLoginWritePwdOkay(TestLoginBase):
     }
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "post",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(TOKEN), 200, "OK")),
     )
@@ -301,7 +308,7 @@ class TestLoginUncaughtException(TestLoginBase):
     }
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "post",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(TOKEN), 200, "OK")),
     )
@@ -413,7 +420,7 @@ class TestAuthToken(base.BaseCLITestCase):
         self.assertDictEqual(kwargs["headers"], expected)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps({}), 200, "OK")),
     )
@@ -427,23 +434,23 @@ class TestAuthToken(base.BaseCLITestCase):
         # Test without token.
         self.shell.run(["rule", "list"])
         kwargs = {}
-        requests.get.assert_called_with(url, **kwargs)
+        requests.Session.get.assert_called_with(url, timeout=HTTP_TIMEOUT, **kwargs)
 
         # Test with token from  cli.
         token = uuid.uuid4().hex
         self.shell.run(["rule", "list", "-t", token])
         kwargs = {"headers": {"X-Auth-Token": token}}
-        requests.get.assert_called_with(url, **kwargs)
+        requests.Session.get.assert_called_with(url, timeout=HTTP_TIMEOUT, **kwargs)
 
         # Test with token from env.
         token = uuid.uuid4().hex
         os.environ["ST2_AUTH_TOKEN"] = token
         self.shell.run(["rule", "list"])
         kwargs = {"headers": {"X-Auth-Token": token}}
-        requests.get.assert_called_with(url, **kwargs)
+        requests.Session.get.assert_called_with(url, timeout=HTTP_TIMEOUT, **kwargs)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(RULE), 200, "OK")),
     )
@@ -454,23 +461,23 @@ class TestAuthToken(base.BaseCLITestCase):
         # Test without token.
         self.shell.run(["rule", "get", rule_ref])
         kwargs = {}
-        requests.get.assert_called_with(url, **kwargs)
+        requests.Session.get.assert_called_with(url, timeout=HTTP_TIMEOUT, **kwargs)
 
         # Test with token from cli.
         token = uuid.uuid4().hex
         self.shell.run(["rule", "get", rule_ref, "-t", token])
         kwargs = {"headers": {"X-Auth-Token": token}}
-        requests.get.assert_called_with(url, **kwargs)
+        requests.Session.get.assert_called_with(url, timeout=HTTP_TIMEOUT, **kwargs)
 
         # Test with token from env.
         token = uuid.uuid4().hex
         os.environ["ST2_AUTH_TOKEN"] = token
         self.shell.run(["rule", "get", rule_ref])
         kwargs = {"headers": {"X-Auth-Token": token}}
-        requests.get.assert_called_with(url, **kwargs)
+        requests.Session.get.assert_called_with(url, timeout=HTTP_TIMEOUT, **kwargs)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "post",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(RULE), 200, "OK")),
     )
@@ -486,7 +493,9 @@ class TestAuthToken(base.BaseCLITestCase):
             # Test without token.
             self.shell.run(["rule", "create", path])
             kwargs = {"headers": {"content-type": "application/json"}}
-            requests.post.assert_called_with(url, json.dumps(data), **kwargs)
+            requests.Session.post.assert_called_with(
+                url, json.dumps(data), timeout=HTTP_TIMEOUT, **kwargs
+            )
 
             # Test with token from cli.
             token = uuid.uuid4().hex
@@ -494,7 +503,9 @@ class TestAuthToken(base.BaseCLITestCase):
             kwargs = {
                 "headers": {"content-type": "application/json", "X-Auth-Token": token}
             }
-            requests.post.assert_called_with(url, json.dumps(data), **kwargs)
+            requests.Session.post.assert_called_with(
+                url, json.dumps(data), timeout=HTTP_TIMEOUT, **kwargs
+            )
 
             # Test with token from env.
             token = uuid.uuid4().hex
@@ -503,18 +514,20 @@ class TestAuthToken(base.BaseCLITestCase):
             kwargs = {
                 "headers": {"content-type": "application/json", "X-Auth-Token": token}
             }
-            requests.post.assert_called_with(url, json.dumps(data), **kwargs)
+            requests.Session.post.assert_called_with(
+                url, json.dumps(data), timeout=HTTP_TIMEOUT, **kwargs
+            )
         finally:
             os.close(fd)
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(RULE), 200, "OK")),
     )
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(RULE), 200, "OK")),
     )
@@ -537,45 +550,57 @@ class TestAuthToken(base.BaseCLITestCase):
             # Test without token.
             self.shell.run(["rule", "update", rule_ref, path])
             kwargs = {}
-            requests.get.assert_called_with(get_url, **kwargs)
+            requests.Session.get.assert_called_with(
+                get_url, timeout=HTTP_TIMEOUT, **kwargs
+            )
             kwargs = {"headers": {"content-type": "application/json"}}
-            requests.put.assert_called_with(put_url, json.dumps(RULE), **kwargs)
+            requests.Session.put.assert_called_with(
+                put_url, json.dumps(RULE), timeout=HTTP_TIMEOUT, **kwargs
+            )
 
             # Test with token from cli.
             token = uuid.uuid4().hex
             self.shell.run(["rule", "update", rule_ref, path, "-t", token])
             kwargs = {"headers": {"X-Auth-Token": token}}
-            requests.get.assert_called_with(get_url, **kwargs)
+            requests.Session.get.assert_called_with(
+                get_url, timeout=HTTP_TIMEOUT, **kwargs
+            )
             kwargs = {
                 "headers": {"content-type": "application/json", "X-Auth-Token": token}
             }
 
-            requests.put.assert_called_with(put_url, json.dumps(RULE), **kwargs)
+            requests.Session.put.assert_called_with(
+                put_url, json.dumps(RULE), timeout=HTTP_TIMEOUT, **kwargs
+            )
 
             # Test with token from env.
             token = uuid.uuid4().hex
             os.environ["ST2_AUTH_TOKEN"] = token
             self.shell.run(["rule", "update", rule_ref, path])
             kwargs = {"headers": {"X-Auth-Token": token}}
-            requests.get.assert_called_with(get_url, **kwargs)
+            requests.Session.get.assert_called_with(
+                get_url, timeout=HTTP_TIMEOUT, **kwargs
+            )
 
             # Note: We parse the payload because data might not be in the same
             # order as the fixture
             kwargs = {
                 "headers": {"content-type": "application/json", "X-Auth-Token": token}
             }
-            requests.put.assert_called_with(put_url, json.dumps(RULE), **kwargs)
+            requests.Session.put.assert_called_with(
+                put_url, json.dumps(RULE), timeout=HTTP_TIMEOUT, **kwargs
+            )
         finally:
             os.close(fd)
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(RULE), 200, "OK")),
     )
     @mock.patch.object(
-        requests,
+        requests.Session,
         "delete",
         mock.MagicMock(return_value=base.FakeResponse("", 204, "OK")),
     )
@@ -587,20 +612,26 @@ class TestAuthToken(base.BaseCLITestCase):
         # Test without token.
         self.shell.run(["rule", "delete", rule_ref])
         kwargs = {}
-        requests.get.assert_called_with(get_url, **kwargs)
-        requests.delete.assert_called_with(del_url, **kwargs)
+        requests.Session.get.assert_called_with(get_url, timeout=HTTP_TIMEOUT, **kwargs)
+        requests.Session.delete.assert_called_with(
+            del_url, timeout=HTTP_TIMEOUT, **kwargs
+        )
 
         # Test with token from cli.
         token = uuid.uuid4().hex
         self.shell.run(["rule", "delete", rule_ref, "-t", token])
         kwargs = {"headers": {"X-Auth-Token": token}}
-        requests.get.assert_called_with(get_url, **kwargs)
-        requests.delete.assert_called_with(del_url, **kwargs)
+        requests.Session.get.assert_called_with(get_url, timeout=HTTP_TIMEOUT, **kwargs)
+        requests.Session.delete.assert_called_with(
+            del_url, timeout=HTTP_TIMEOUT, **kwargs
+        )
 
         # Test with token from env.
         token = uuid.uuid4().hex
         os.environ["ST2_AUTH_TOKEN"] = token
         self.shell.run(["rule", "delete", rule_ref])
         kwargs = {"headers": {"X-Auth-Token": token}}
-        requests.get.assert_called_with(get_url, **kwargs)
-        requests.delete.assert_called_with(del_url, **kwargs)
+        requests.Session.get.assert_called_with(get_url, timeout=HTTP_TIMEOUT, **kwargs)
+        requests.Session.delete.assert_called_with(
+            del_url, timeout=HTTP_TIMEOUT, **kwargs
+        )

@@ -113,7 +113,7 @@ class TestKeyValueBase(base.BaseCLITestCase):
 
 class TestKeyValueSet(TestKeyValueBase):
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=base.FakeResponse(
@@ -143,7 +143,7 @@ class TestKeyValueSet(TestKeyValueBase):
 
 class TestKeyValueLoad(TestKeyValueBase):
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(KEYVALUE), 200, "OK")),
     )
@@ -162,7 +162,7 @@ class TestKeyValueLoad(TestKeyValueBase):
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps(KEYVALUE), 200, "OK")),
     )
@@ -181,7 +181,7 @@ class TestKeyValueLoad(TestKeyValueBase):
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=base.FakeResponse(json.dumps(KEYVALUE_USER), 200, "OK")
@@ -202,7 +202,7 @@ class TestKeyValueLoad(TestKeyValueBase):
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=base.FakeResponse(json.dumps(KEYVALUE_SECRET), 200, "OK")
@@ -223,7 +223,7 @@ class TestKeyValueLoad(TestKeyValueBase):
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=base.FakeResponse(
@@ -246,7 +246,7 @@ class TestKeyValueLoad(TestKeyValueBase):
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=base.FakeResponse(json.dumps(KEYVALUE_TTL), 200, "OK")
@@ -267,7 +267,7 @@ class TestKeyValueLoad(TestKeyValueBase):
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=base.FakeResponse(json.dumps(KEYVALUE_OBJECT), 200, "OK")
@@ -294,7 +294,7 @@ class TestKeyValueLoad(TestKeyValueBase):
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=base.FakeResponse(json.dumps(KEYVALUE_OBJECT), 200, "OK")
@@ -318,7 +318,7 @@ class TestKeyValueLoad(TestKeyValueBase):
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=base.FakeResponse(json.dumps(KEYVALUE_ALL), 200, "OK")
@@ -339,7 +339,7 @@ class TestKeyValueLoad(TestKeyValueBase):
             os.unlink(path)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "put",
         mock.MagicMock(
             return_value=base.FakeResponse(json.dumps(KEYVALUE_ALL), 200, "OK")

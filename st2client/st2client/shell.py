@@ -67,6 +67,8 @@ from st2client.utils.misc import reencode_list_with_surrogate_escape_sequences
 from st2client.commands.auth import TokenCreateCommand
 from st2client.commands.auth import LoginCommand
 from st2client.utils.profiler import setup_regular_profiler
+from st2client.utils.httpclient import DEFAULT_HTTP_CONNECT_TIMEOUT
+from st2client.utils.httpclient import DEFAULT_HTTP_RETRIES
 
 __all__ = ["Shell"]
 
@@ -249,6 +251,31 @@ class Shell(BaseCLIApp):
             help="Path to the CA cert bundle for the SSL endpoints. "
             "Get ST2_CACERT from the environment variables by default. "
             "If this is not provided, then SSL cert will not be verified.",
+        )
+
+        self.parser.add_argument(
+            "--http-timeout",
+            action="store",
+            dest="http_timeout",
+            type=float,
+            default=None,
+            help="Seconds to wait for the StackStorm API, both to connect and for each "
+            "reply. Get ST2_HTTP_TIMEOUT from the environment variables by default. "
+            "If this is not provided, connecting times out after %s seconds and there "
+            "is no limit on waiting for a reply." % (DEFAULT_HTTP_CONNECT_TIMEOUT),
+        )
+
+        self.parser.add_argument(
+            "--http-retries",
+            action="store",
+            dest="http_retries",
+            type=int,
+            default=None,
+            help="How many times a failed request is retried. Connection errors are "
+            "retried for all requests, timeouts and 502 / 503 / 504 responses only for "
+            "requests that are safe to send again (not POST). Get ST2_HTTP_RETRIES from "
+            "the environment variables by default. Defaults to %s, 0 disables retrying."
+            % (DEFAULT_HTTP_RETRIES),
         )
 
         self.parser.add_argument(

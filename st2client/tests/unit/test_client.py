@@ -26,11 +26,15 @@ import requests
 
 from st2client import models
 from st2client.client import Client
+from st2client.utils.httpclient import DEFAULT_HTTP_CONNECT_TIMEOUT
 
 from tests import base
 
 
 LOG = logging.getLogger(__name__)
+
+# Timeout HTTPClient passes to requests when none is configured: (connect, read)
+HTTP_TIMEOUT = (DEFAULT_HTTP_CONNECT_TIMEOUT, None)
 
 NONRESOURCES = ["workflows"]
 
@@ -73,7 +77,7 @@ class TestClientEndpoints(unittest.TestCase):
         self.assertEqual(endpoints["stream"], stream_url)
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps({}), 200, "OK")),
     )
@@ -81,16 +85,19 @@ class TestClientEndpoints(unittest.TestCase):
         client = Client(basic_auth="username:password")
         self.assertEqual(client.basic_auth, ("username", "password"))
 
-        self.assertEqual(requests.get.call_count, 0)
+        self.assertEqual(requests.Session.get.call_count, 0)
         client.actions.get_all()
-        self.assertEqual(requests.get.call_count, 1)
+        self.assertEqual(requests.Session.get.call_count, 1)
 
-        requests.get.assert_called_with(
-            "http://127.0.0.1:9101/v1/actions", auth=("username", "password"), params={}
+        requests.Session.get.assert_called_with(
+            "http://127.0.0.1:9101/v1/actions",
+            auth=("username", "password"),
+            params={},
+            timeout=HTTP_TIMEOUT,
         )
 
     @mock.patch.object(
-        requests,
+        requests.Session,
         "get",
         mock.MagicMock(return_value=base.FakeResponse(json.dumps({}), 200, "OK")),
     )
@@ -98,14 +105,15 @@ class TestClientEndpoints(unittest.TestCase):
         client = Client(basic_auth="username:password:with:colon")
         self.assertEqual(client.basic_auth, ("username", "password:with:colon"))
 
-        self.assertEqual(requests.get.call_count, 0)
+        self.assertEqual(requests.Session.get.call_count, 0)
         client.actions.get_all()
-        self.assertEqual(requests.get.call_count, 1)
+        self.assertEqual(requests.Session.get.call_count, 1)
 
-        requests.get.assert_called_with(
+        requests.Session.get.assert_called_with(
             "http://127.0.0.1:9101/v1/actions",
             auth=("username", "password:with:colon"),
             params={},
+            timeout=HTTP_TIMEOUT,
         )
 
     def test_basic_auth_option_invalid_notation(self):
