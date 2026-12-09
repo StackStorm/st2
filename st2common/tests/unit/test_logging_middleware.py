@@ -78,3 +78,33 @@ class LoggingMiddlewareTestCase(unittest.TestCase):
         call_kwargs = mock_log.info.call_args_list[0][1]
         query = call_kwargs["extra"]["query"]
         self.assertEqual(query, expected_query)
+
+    @mock.patch("st2common.middleware.logging.LOG")
+    @mock.patch("st2common.middleware.logging.Request")
+    def test_secret_query_parameters_are_masked_case_insensitively(
+        self, mock_request, mock_log
+    ):
+        def app(environ, custom_start_response):
+            custom_start_response(status="200 OK", headers=[("Content-Length", 100)])
+            return [None]
+
+        router = mock.Mock()
+        router.match.return_value = (mock.Mock(), None)
+        middleware = LoggingMiddleware(app=app, router=router)
+
+        mock_request.return_value.GET.dict_of_lists.return_value = {
+            "foo": "bar",
+            "St2-Api-Key": "secret",
+            "X-Auth-Token": "secret",
+        }
+        middleware(environ={}, start_response=mock.Mock())
+
+        query = mock_log.info.call_args_list[0][1]["extra"]["query"]
+        self.assertEqual(
+            query,
+            {
+                "foo": "bar",
+                "St2-Api-Key": MASKED_ATTRIBUTE_VALUE,
+                "X-Auth-Token": MASKED_ATTRIBUTE_VALUE,
+            },
+        )
