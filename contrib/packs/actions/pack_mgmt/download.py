@@ -107,22 +107,25 @@ class DownloadGitRepoAction(Action):
 
     @staticmethod
     def _validate_result(result, repo_url):
-        atleast_one_success = False
+        failed = []
         sanitized_result = {}
 
         for k, v in six.iteritems(result):
-            atleast_one_success |= v[0]
-            sanitized_result[k] = v[1]
+            success, message = v
+            if not success:
+                failed.append((k, message))
+            sanitized_result[k] = message
 
-        if not atleast_one_success:
-            message_list = []
-            message_list.append(
-                'The pack has not been downloaded from "%s".\n' % (repo_url)
-            )
-            message_list.append("Errors:")
+        if failed:
+            # Fail when any pack could not be downloaded, not only when all of them
+            # failed, so an unknown pack is never skipped silently (#4620).
+            message_list = [
+                "The following packs have not been downloaded: %s\n"
+                % (", ".join(pack for pack, _ in failed)),
+                "Errors:",
+            ]
 
-            for pack, value in result.items():
-                success, error = value
+            for _, error in failed:
                 message_list.append(error)
 
             message = "\n".join(message_list)

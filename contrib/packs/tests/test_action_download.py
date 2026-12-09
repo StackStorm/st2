@@ -236,6 +236,30 @@ class DownloadGitRepoActionTestCase(BaseActionTestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.repo_base, "test/pack.yaml")))
         self.assertTrue(os.path.isfile(os.path.join(self.repo_base, "test2/pack.yaml")))
 
+    def test_run_pack_download_multiple_packs_one_unknown(self):
+        action = self.get_action_instance()
+
+        for packs in (["doesnotexist", "test"], ["test", "doesnotexist"]):
+            self.assertRaisesRegex(
+                Exception,
+                r"The following packs have not been downloaded: doesnotexist\n"
+                r'[\s\S]*No record of the "doesnotexist" pack in the index\.',
+                action.run,
+                packs=packs,
+                abs_repo_base=self.repo_base,
+            )
+
+    def test_run_pack_download_unknown_pack(self):
+        action = self.get_action_instance()
+
+        self.assertRaisesRegex(
+            Exception,
+            r"The following packs have not been downloaded: doesnotexist, nope\n",
+            action.run,
+            packs=["doesnotexist", "nope"],
+            abs_repo_base=self.repo_base,
+        )
+
     @mock.patch.object(Repo, "clone_from")
     def test_run_pack_download_error(self, clone_from):
         clone_from.side_effect = Exception(
