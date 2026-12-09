@@ -41,6 +41,12 @@ allowed_operators = criteria_operators.get_allowed_operators()
 
 
 def validate_criteria(criteria):
+    """Validate rule criteria and require patterns for operators that use them.
+
+    :param criteria: Rule criteria keyed by trigger payload field.
+    :type criteria: ``dict``
+    :raises ValueValidationException: If the criteria are invalid.
+    """
     if not isinstance(criteria, dict):
         raise ValueValidationException("Criteria should be a dict.")
 
@@ -57,6 +63,12 @@ def validate_criteria(criteria):
                 + " not in list of allowed operators: "
                 + str(list(allowed_operators.keys()))
             )
+        if operator in (
+            criteria_operators.KEY_EXISTS,
+            criteria_operators.KEY_NOT_EXISTS,
+        ):
+            continue
+
         pattern = value.get("pattern", None)
         if pattern is None:
             raise ValueValidationException(
