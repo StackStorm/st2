@@ -17,7 +17,12 @@ from __future__ import absolute_import
 
 import copy
 
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+try:
+    import orjson
+    USE_ORJSON = True
+except missing as ModuleNotFoundError:
+    USE_ORJSON = False
 
 __all__ = ["fast_deepcopy_dict"]
 
@@ -28,6 +33,19 @@ def default(obj):
         return str(obj)
     raise TypeError
 
+def orjson_optimised(value, fall_back_to_deepcopy=True):
+    # NOTE: ujson / orjson round-trip is up to 10 times faster on smaller and larger dicts compared
+    # to copy.deepcopy(), but it has some edge cases with non-simple types such as datetimes, class
+    # instances, etc.
+    try:
+        value = orjson.loads(orjson.dumps(value, default=default))
+    except (OverflowError, ValueError, TypeError) as e:
+        if not fall_back_to_deepcopy:
+            raise e
+
+        value = copy.deepcopy(value)
+
+    return value
 
 def fast_deepcopy_dict(value, fall_back_to_deepcopy=True):
     """
@@ -47,15 +65,9 @@ def fast_deepcopy_dict(value, fall_back_to_deepcopy=True):
                                   copy the value because it contains complex types or similar
     :type fall_back_to_deepcopy: ``bool``
     """
-    # NOTE: ujson / orjson round-trip is up to 10 times faster on smaller and larger dicts compared
-    # to copy.deepcopy(), but it has some edge cases with non-simple types such as datetimes, class
-    # instances, etc.
-    try:
-        value = orjson.loads(orjson.dumps(value, default=default))
-    except (OverflowError, ValueError, TypeError) as e:
-        if not fall_back_to_deepcopy:
-            raise e
-
+    if USE_ORJSON:
+        value = orjson_optimised(value, fall_back_to_deepcopy)
+    else:
         value = copy.deepcopy(value)
 
     return value

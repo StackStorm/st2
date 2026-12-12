@@ -29,7 +29,8 @@ import datetime
 import calendar
 import weakref
 
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+import json as orjson
 
 from mongoengine import LongField
 from mongoengine import BinaryField

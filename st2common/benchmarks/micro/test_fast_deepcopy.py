@@ -32,7 +32,8 @@ import simplejson
 
 import pytest
 import ujson
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+import json as orjson
 
 from common import FIXTURES_DIR
 

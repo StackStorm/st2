@@ -18,7 +18,8 @@ from __future__ import absolute_import
 import json
 import logging
 
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+import json as orjson
 import yaml
 
 from st2client import formatters

@@ -22,7 +22,8 @@ import simplejson
 
 import pytest
 import ujson
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+import json as orjson
 
 from st2common.util.jsonify import json_encode_orjson
 
