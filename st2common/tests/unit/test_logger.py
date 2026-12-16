@@ -444,6 +444,39 @@ class GelfLogFormatterTestCase(unittest.TestCase):
         self.assertIn("_exception", parsed)
         self.assertIn("_traceback", parsed)
 
+    def test_format_interpolates_short_message(self):
+        formatter = GelfLogFormatter("%(levelname)s: %(message)s")
+        cases = (
+            ("Validating rule %s.", ("example.rule",)),
+            ("Validating rule %(rule)s.", ({"rule": "example.rule"},)),
+        )
+        for template, args in cases:
+            with self.subTest(template=template):
+                record = logbase.LogRecord(
+                    __name__, logbase.INFO, __file__, 1, template, args, None
+                )
+
+                parsed = json.loads(formatter.format(record))
+
+                self.assertEqual(
+                    parsed["short_message"], "Validating rule example.rule."
+                )
+                self.assertEqual(
+                    parsed["full_message"], "INFO: Validating rule example.rule."
+                )
+
+    def test_format_keeps_structured_short_message_without_args(self):
+        formatter = GelfLogFormatter("%(levelname)s: %(message)s")
+        message = {"rule": "example.rule"}
+        record = logbase.LogRecord(
+            __name__, logbase.INFO, __file__, 1, message, (), None
+        )
+
+        parsed = json.loads(formatter.format(record))
+
+        self.assertEqual(parsed["short_message"], message)
+        self.assertEqual(parsed["full_message"], "INFO: " + str(message))
+
     def test_extra_object_serialization(self):
         class MyClass1(object):
             def __repr__(self):

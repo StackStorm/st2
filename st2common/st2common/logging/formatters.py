@@ -248,7 +248,6 @@ class GelfLogFormatter(BaseExtraLogFormatter):
         attributes = self._get_extra_attributes(record=record)
         attributes = self._format_extra_attributes(attributes=attributes)
 
-        msg = record.msg
         exc_info = record.exc_info
         time_now_float = record.created
         time_now_sec = int(time_now_float)
@@ -258,11 +257,12 @@ class GelfLogFormatter(BaseExtraLogFormatter):
 
         common_attributes = self._get_common_extra_attributes(record=record)
         full_msg = super(GelfLogFormatter, self).format(record)
+        short_msg = record.message if getattr(record, "args", None) else record.msg
 
         data = {
             "version": GELF_SPEC_VERSION,
             "host": HOSTNAME,
-            "short_message": msg,
+            "short_message": short_msg,
             "full_message": full_msg,
             "timestamp": time_now_sec,
             "timestamp_f": time_now_float,
