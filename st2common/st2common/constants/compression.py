@@ -21,6 +21,7 @@ Mongoengine is licensed under MIT.
 import enum
 from oslo_config import cfg
 import zstandard
+import locale
 
 ZSTANDARD_COMPRESS = "zstandard"
 NO_COMPRESSION = "none"
@@ -42,6 +43,9 @@ VALID_JSON_DICT_COMPRESSION_ALGORITHMS = [
 
 
 def zstandard_compress(data):
+    if isinstance(data, str):
+        data = bytes(data, encoding=locale.nl_langinfo(locale.CODESET))
+
     data = (
         JSONDictFieldCompressionAlgorithmEnum.ZSTANDARD.value
         + zstandard.ZstdCompressor().compress(data)
@@ -51,6 +55,8 @@ def zstandard_compress(data):
 
 def zstandard_uncompress(data):
     data = zstandard.ZstdDecompressor().decompress(data)
+    if isinstance(data, bytes):
+        data = data.decode(locale.nl_langinfo(locale.CODESET))
     return data
 
 

@@ -18,7 +18,8 @@ from __future__ import absolute_import
 import json
 import jsonpath_rw
 import six
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+import json as orjson
 
 from st2common.util import db as db_util
 from st2common.constants.meta import yaml_safe_load

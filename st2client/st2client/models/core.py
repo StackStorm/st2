@@ -23,7 +23,8 @@ import logging
 from functools import wraps
 
 import six
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+import json as orjson
 from six.moves import urllib
 from six.moves import http_client
 import requests

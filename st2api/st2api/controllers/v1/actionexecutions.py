@@ -22,7 +22,8 @@ import gzip
 import traceback
 
 import six
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+import json as orjson
 import jsonschema
 from oslo_config import cfg
 from six.moves import http_client

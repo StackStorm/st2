@@ -22,7 +22,8 @@ import calendar
 import mock
 import unittest
 from oslo_config import cfg
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+import json as orjson
 
 # pytest: make sure monkey_patching happens before importing mongoengine
 from st2common.util.monkey_patch import monkey_patch

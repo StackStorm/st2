@@ -32,7 +32,8 @@ import sysconfig
 # on config option which we don't parse for the action wrapper since it speeds things down - action
 # wrapper should rely on as little imports as possible to make Python runner executions fast -
 # that's very important.
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+import json as orjson
 
 # Note: This work-around is required to fix the issue with other Python modules which live
 # inside this directory polluting and masking sys.path for Python runner actions.

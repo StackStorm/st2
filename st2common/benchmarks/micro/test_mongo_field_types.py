@@ -46,7 +46,8 @@ import json
 
 import pytest
 import mongoengine as me
-import orjson
+# SECURITY 20261212: use json until orjson security fixes are available
+import json as orjson
 
 from st2common.service_setup import db_setup
 from st2common.models.db import stormbase
