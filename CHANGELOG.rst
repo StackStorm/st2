@@ -32,6 +32,7 @@ Fixed
 * Enforce RBAC and secret masking on ``GET /v1/executions/<id>/result``. #6423 (by @masover-rubrik)
 * Enforce RBAC on each descendant returned by ``GET /v1/executions/<id>/children``. #6424 (by @masover-rubrik)
 * Enforce secret masking on ``GET /v1/executions/<id>/attribute/result``. #6424 (by @masover-rubrik)
+* Interpolate logging arguments in the GELF ``short_message`` field. #4462
 
 Changed
 ~~~~~~~
