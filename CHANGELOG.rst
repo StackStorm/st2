@@ -3,6 +3,10 @@ Changelog
 
 in development
 --------------
+* Fixed ``action.concurrency.attr`` so requests that omit a parameter count
+  toward the same limit as requests that specify its literal default. #6432
+  contributed by @wonderg
+
 * Added support for gevent to replace eventlet. Going forward, the default will be gevent, and can be overriden in the conf file `system.concurrency_library = gevent|eventlet` @jzufelt #6372
 
 * implemented zstandard compression for parameters and results. #5995
