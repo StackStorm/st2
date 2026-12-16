@@ -17,11 +17,15 @@ from __future__ import absolute_import
 
 from st2common.constants import action as action_constants
 from st2common import log as logging
+from st2common.exceptions.db import StackStormDBObjectNotFoundError
 from st2common.fields import JSONDictEscapedFieldCompatibilityField
 from st2common.persistence import action as action_access
 from st2common.services import action as action_service
 from st2common.policies.concurrency import BaseConcurrencyApplicator
 from st2common.services import coordination
+from st2common.util import action_db as action_utils
+from st2common.util import schema as schema_utils
+from st2common.util.jinja import is_jinja_expression
 
 __all__ = ["ConcurrencyByAttributeApplicator"]
 
@@ -40,6 +44,41 @@ class ConcurrencyByAttributeApplicator(BaseConcurrencyApplicator):
         )
         self.attributes = attributes or []
 
+    def _get_policy_attributes(self, parameters):
+        """Decode stored parameters and project only the policy attributes."""
+        parameters = (
+            JSONDictEscapedFieldCompatibilityField().parse_field_value(parameters) or {}
+        )
+        return {
+            key: value for key, value in parameters.items() if key in self.attributes
+        }
+
+    def _get_static_defaults(self, action_ref):
+        """Read literal defaults for policy attributes from action and runner metadata."""
+        action = action_utils.get_action_by_ref(action_ref)
+        if not action:
+            return {}
+
+        try:
+            runner = action_utils.get_runnertype_by_name(action.runner_type["name"])
+        except StackStormDBObjectNotFoundError:
+            return {}
+
+        schema = schema_utils.get_schema_for_action_parameters(action, runner)
+        defaults = {}
+        for key in self.attributes:
+            parameter = schema.get("properties", {}).get(key, {})
+            if "default" not in parameter:
+                continue
+            value = parameter["default"]
+            # The runner can render templates using per-execution context, including
+            # templates inside lists or dictionaries. Only compare literal defaults.
+            if parameter.get("type") == "raw_string" or not is_jinja_expression(
+                str(value)
+            ):
+                defaults[key] = value
+        return defaults
+
     def _apply_before(self, target):
 
         scheduled_filters = {
@@ -55,26 +94,29 @@ class ConcurrencyByAttributeApplicator(BaseConcurrencyApplicator):
         running = [i for i in action_access.LiveAction.query(**running_filters)]
         running.extend(scheduled)
         count = 0
-        target_parameters = JSONDictEscapedFieldCompatibilityField().parse_field_value(
-            target.parameters
-        )
-        target_key_value_policy_attributes = {
-            k: v for k, v in target_parameters.items() if k in self.attributes
-        }
+        target_attributes = self._get_policy_attributes(target.parameters)
+        defaults = None
 
-        for i in running:
-            running_event_parameters = (
-                JSONDictEscapedFieldCompatibilityField().parse_field_value(i.parameters)
-            )
-            # list of event parameter values that are also in policy
-            running_event_policy_item_key_value_attributes = {
-                k: v
-                for k, v in running_event_parameters.items()
-                if k in self.attributes
-            }
-            if (
-                running_event_policy_item_key_value_attributes
-                == target_key_value_policy_attributes
+        for peer in running:
+            peer_attributes = self._get_policy_attributes(peer.parameters)
+            if peer_attributes == target_attributes:
+                count += 1
+                continue
+
+            # An unequal explicit value can never be made to match by a default.
+            if any(
+                peer_attributes[key] != target_attributes[key]
+                for key in peer_attributes.keys() & target_attributes.keys()
+            ):
+                continue
+
+            if defaults is None:
+                defaults = self._get_static_defaults(target.action)
+            if all(
+                key in defaults
+                and defaults[key]
+                == target_attributes.get(key, peer_attributes.get(key))
+                for key in peer_attributes.keys() ^ target_attributes.keys()
             ):
                 count += 1
 

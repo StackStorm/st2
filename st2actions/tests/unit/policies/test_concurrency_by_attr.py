@@ -16,6 +16,7 @@
 from __future__ import absolute_import
 
 import mock
+import pytest
 from mock import call
 
 # This import must be early for import-time side-effects.
@@ -23,10 +24,12 @@ from mock import call
 from st2tests import ExecutionDbTestCase, GreenThreadTestCase
 
 import st2common
+from st2actions.policies.concurrency_by_attr import ConcurrencyByAttributeApplicator
 from st2actions.scheduler import handler as scheduling_queue
 from st2common.bootstrap.policiesregistrar import register_policy_types
 from st2common.constants import action as action_constants
-from st2common.models.db.action import LiveActionDB
+from st2common.models.db.action import ActionDB, LiveActionDB
+from st2common.models.db.runner import RunnerTypeDB
 from st2common.persistence.action import LiveAction
 from st2common.persistence.execution_queue import ActionExecutionSchedulingQueue
 from st2common.persistence.policy import Policy
@@ -34,6 +37,7 @@ from st2common.services import action as action_service
 from st2common.services import coordination
 from st2common.transport.liveaction import LiveActionPublisher
 from st2common.transport.publishers import CUDPublisher
+from st2common.util import action_db as action_utils
 from st2common.bootstrap import runnersregistrar as runners_registrar
 import st2tests.config as tests_config
 from st2tests.fixtures.generic.fixture import PACK_NAME as PACK
@@ -62,6 +66,129 @@ SCHEDULED_STATES = [
     action_constants.LIVEACTION_STATUS_RUNNING,
     action_constants.LIVEACTION_STATUS_SUCCEEDED,
 ]
+
+
+@pytest.mark.parametrize(
+    "target_params,peer_params,action_cmd,runner_cmd,cancel,lookup",
+    [
+        ({}, {}, {"default": "sleep 60"}, {}, True, False),
+        ({}, {"cmd": "sleep 60"}, {"default": "sleep 60"}, {}, True, True),
+        ({"cmd": "sleep 60"}, {}, {"default": "sleep 60"}, {}, True, True),
+        (
+            {"cmd": "sleep 60", "timeout": 30},
+            {"timeout": 90},
+            {"description": "Command to execute"},
+            {"default": "sleep 60"},
+            True,
+            True,
+        ),
+        (
+            {"cmd": "sleep 60"},
+            {"cmd": "sleep 30"},
+            {"default": "sleep 60"},
+            {},
+            False,
+            False,
+        ),
+        ({}, {"cmd": "sleep 30"}, {"default": "sleep 60"}, {}, False, True),
+        ({}, {"cmd": False}, {"default": False}, {}, True, True),
+        ({}, {"cmd": 0}, {"default": 0}, {}, True, True),
+        ({}, {"cmd": ""}, {"default": ""}, {}, True, True),
+        ({}, {"cmd": None}, {"default": None}, {}, True, True),
+        ({}, {"cmd": None}, {}, {}, False, True),
+        ({}, {"cmd": False}, {"default": True}, {}, False, True),
+        (
+            {},
+            {"cmd": "{{ action_context.cmd }}"},
+            {"default": "{{ action_context.cmd }}"},
+            {},
+            False,
+            True,
+        ),
+        (
+            {},
+            {"cmd": {"value": "{{ action_context.cmd }}"}},
+            {"default": {"value": "{{ action_context.cmd }}"}},
+            {},
+            False,
+            True,
+        ),
+        (
+            {"timeout": 30},
+            {"timeout": 90},
+            {"default": "sleep 60"},
+            {},
+            True,
+            False,
+        ),
+    ],
+)
+def test_concurrency_attribute_defaults(
+    target_params, peer_params, action_cmd, runner_cmd, cancel, lookup
+):
+    """Compare persisted request attributes without rendering or dispatching an action."""
+    ref = "examples.loop_test"
+    requested = action_constants.LIVEACTION_STATUS_REQUESTED
+    scheduled = action_constants.LIVEACTION_STATUS_SCHEDULED
+    running = action_constants.LIVEACTION_STATUS_RUNNING
+    expected_status = (
+        action_constants.LIVEACTION_STATUS_CANCELING if cancel else requested
+    )
+
+    action = ActionDB(
+        pack="examples",
+        name="loop_test",
+        runner_type={"name": "local-shell-cmd"},
+        parameters={"cmd": action_cmd},
+    )
+    runner = RunnerTypeDB(
+        name="local-shell-cmd",
+        runner_parameters={"cmd": runner_cmd},
+    )
+    target = LiveActionDB(action=ref, status=requested, parameters=target_params)
+    peers = [
+        LiveActionDB(action=ref, status=status, parameters=peer_params)
+        for status in (scheduled, running)
+    ]
+
+    def update_status(liveaction, status, publish):
+        liveaction.status = status
+        return liveaction
+
+    with (
+        mock.patch.object(coordination, "get_coordinator"),
+        mock.patch.object(coordination, "configured", return_value=True),
+        mock.patch.object(
+            LiveAction, "query", side_effect=[[peers[0]], [peers[1]]]
+        ) as query,
+        mock.patch.object(
+            action_utils, "get_action_by_ref", return_value=action
+        ) as get_action,
+        mock.patch.object(
+            action_utils, "get_runnertype_by_name", return_value=runner
+        ) as get_runner,
+        mock.patch.object(
+            action_service, "update_status", side_effect=update_status
+        ) as update,
+    ):
+        policy = ConcurrencyByAttributeApplicator(
+            "examples.concurrency",
+            "action.concurrency.attr",
+            threshold=2,
+            action="cancel",
+            attributes=["cmd"],
+        )
+        result = policy.apply_before(target)
+
+    assert result.status == expected_status
+    update.assert_called_once_with(target, expected_status, publish=cancel)
+    assert query.call_args_list == [
+        call(status=scheduled, action=ref),
+        call(status=running, action=ref),
+    ]
+    assert get_action.call_count == get_runner.call_count == int(lookup)
+    assert target.parameters == target_params
+    assert all(peer.parameters == peer_params for peer in peers)
 
 
 @mock.patch(
