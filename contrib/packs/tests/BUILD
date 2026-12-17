@@ -25,5 +25,8 @@ python_tests(
                 "contrib/runners/python_runner": ["st2common.runners.runner"],
             },
         ),
+        "test_setup_virtualenv.py": dict(
+            dependencies=["contrib/packs:metadata"],
+        ),
     },
 )
