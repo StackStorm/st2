@@ -83,7 +83,7 @@ class TimersEngineServiceEnableDisableTestCase(IntegrationTestCase, CleanDbTestC
     def test_timer_enable_explicit(self):
         self._append_to_cfg_file(
             cfg_path=self.cfg_path,
-            content="\n[timersengine]\nenable = True\n[timer]\nenable = True",
+            content="\n[timersengine]\nenable = True\n",
         )
         process = None
         seen_line = False
@@ -112,7 +112,7 @@ class TimersEngineServiceEnableDisableTestCase(IntegrationTestCase, CleanDbTestC
     def test_timer_disable_explicit(self):
         self._append_to_cfg_file(
             cfg_path=self.cfg_path,
-            content="\n[timersengine]\nenable = False\n[timer]\nenable = False",
+            content="\n[timersengine]\nenable = False\n",
         )
         process = None
         seen_line = False
