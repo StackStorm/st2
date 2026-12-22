@@ -11,6 +11,11 @@ in development
 * removed embedded liveaction in action execution database table #5995
   contributed by @guzzijones12
 
+* Removed the deprecated ``[timer]`` section from ``st2.conf``. Before upgrading,
+  move any ``enable``, ``local_timezone`` and ``logging`` values you want to keep
+  to ``[timersengine]``. Remove the old section and rename any ``ST2_TIMER__*``
+  environment variables to ``ST2_TIMERSENGINE__*``. #4425
+
 This release is tested with and supports the following Python versions and 3rd party dependencies.
 
 ```

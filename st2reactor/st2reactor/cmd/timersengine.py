@@ -34,7 +34,6 @@ from st2common.service_setup import deregister_service
 from st2reactor.timer import config
 from st2reactor.timer.base import St2Timer
 
-
 LOGGER_NAME = get_logger_name_for_module(sys.modules[__name__])
 LOG = logging.getLogger(LOGGER_NAME)
 TIMER_ENGINE = "timer_engine"
@@ -68,11 +67,8 @@ def _run_worker():
 
     try:
         timer_thread = None
-        if cfg.CONF.timer.enable or cfg.CONF.timersengine.enable:
-            local_tz = (
-                cfg.CONF.timer.local_timezone or cfg.CONF.timersengine.local_timezone
-            )
-            timer = St2Timer(local_timezone=local_tz)
+        if cfg.CONF.timersengine.enable:
+            timer = St2Timer(local_timezone=cfg.CONF.timersengine.local_timezone)
             timer_thread = concurrency.spawn(_kickoff_timer, timer)
             LOG.info(TIMER_ENABLED_LOG_LINE)
             return concurrency.wait(timer_thread)
