@@ -535,7 +535,7 @@ class ResourceController(object):
         # conversion on the server side. MongoDB 4.4 doesn't automatically handle this conversion
         # anymore and throws an exception.
         # See https://github.com/StackStorm/st2/pull/5177#issuecomment-825200761 for details
-        for field in result:
+        for field in list(result):
             if "." not in field:
                 continue
 
