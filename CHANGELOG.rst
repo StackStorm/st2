@@ -32,6 +32,7 @@ Fixed
 * Enforce RBAC and secret masking on ``GET /v1/executions/<id>/result``. #6423 (by @masover-rubrik)
 * Enforce RBAC on each descendant returned by ``GET /v1/executions/<id>/children``. #6424 (by @masover-rubrik)
 * Enforce secret masking on ``GET /v1/executions/<id>/attribute/result``. #6424 (by @masover-rubrik)
+* Fix overlapping include-field deduplication in ``st2api`` mutating ``result`` during iteration, which could leave conflicting child fields and trigger MongoDB 4.4+ path collision errors. #6436 (by @Songram-Biswas)
 
 Changed
 ~~~~~~~
