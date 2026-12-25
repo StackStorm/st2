@@ -27,7 +27,8 @@ __all__ = [
 
 
 class ActionExecution(Access):
-    impl = MongoDBAccess(ActionExecutionDB)
+    # Execution history can exceed MongoDB's in-memory sort limit for large results.
+    impl = MongoDBAccess(ActionExecutionDB, allow_disk_use=True)
     publisher = None
 
     @classmethod
