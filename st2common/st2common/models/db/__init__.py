@@ -507,8 +507,9 @@ def _get_tls_kwargs(
 class MongoDBAccess(object):
     """Database object access class that provides general functions for a model type."""
 
-    def __init__(self, model):
+    def __init__(self, model, allow_disk_use=False):
         self.model = model
+        self.allow_disk_use = allow_disk_use
 
     def get_by_name(self, value):
         return self.get(name=value, raise_exception=True)
@@ -612,6 +613,9 @@ class MongoDBAccess(object):
         if no_dereference:
             result = result.no_dereference()
 
+        # Slicing the queryset creates the cursor, so set sort options first.
+        if order_by and self.allow_disk_use:
+            result = result.allow_disk_use(True)
         result = result.order_by(*order_by)
         result = result[offset:eop]
         log_query_and_profile_data_for_queryset(queryset=result)

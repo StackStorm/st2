@@ -18,6 +18,7 @@ import random
 import datetime
 
 import bson
+import mock
 import six
 from six.moves import http_client
 
@@ -357,6 +358,14 @@ class TestActionExecutionFilters(FunctionalTest):
         dt1 = response.json[0]["start_timestamp"]
         dt2 = response.json[9]["start_timestamp"]
         self.assertLess(isotime.parse(dt2), isotime.parse(dt1))
+
+    def test_execution_history_allows_disk_sort(self):
+        collection = ActionExecutionAPI.model._get_collection()
+        for query in ("", "?sort_asc=True"):
+            with mock.patch.object(collection, "find", wraps=collection.find) as find:
+                response = self.app.get("/v1/executions" + query)
+                self.assertEqual(response.status_int, 200)
+                self.assertTrue(find.call_args.kwargs.get("allow_disk_use"))
 
     def test_default_sort(self):
         response = self.app.get("/v1/executions")
