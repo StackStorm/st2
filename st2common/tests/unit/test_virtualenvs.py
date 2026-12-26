@@ -194,12 +194,15 @@ class VirtualenvUtilsTestCase(CleanFilesTestCase):
         expected_args = {
             "cmd": [
                 "/opt/stackstorm/virtualenvs/dummy_pack_tests/bin/pip",
-                "--proxy",
-                "http://192.168.1.5:8080",
                 "install",
                 "six>=1.9.0",
             ],
-            "env": {},
+            "env": {
+                "http_proxy": "http://192.168.1.5:8080",
+                "HTTP_PROXY": "http://192.168.1.5:8080",
+                "https_proxy": "http://192.168.1.5:8080",
+                "HTTPS_PROXY": "http://192.168.1.5:8080",
+            },
         }
         virtualenvs.run_command.assert_called_once_with(**expected_args)
 
@@ -220,14 +223,17 @@ class VirtualenvUtilsTestCase(CleanFilesTestCase):
         expected_args = {
             "cmd": [
                 "/opt/stackstorm/virtualenvs/dummy_pack_tests/bin/pip",
-                "--proxy",
-                "https://192.168.1.5:8080",
                 "--cert",
                 "/etc/ssl/certs/mitmproxy-ca.pem",
                 "install",
                 "six>=1.9.0",
             ],
-            "env": {},
+            "env": {
+                "http_proxy": "https://192.168.1.5:8080",
+                "HTTP_PROXY": "https://192.168.1.5:8080",
+                "https_proxy": "https://192.168.1.5:8080",
+                "HTTPS_PROXY": "https://192.168.1.5:8080",
+            },
         }
         virtualenvs.run_command.assert_called_once_with(**expected_args)
 
@@ -247,12 +253,15 @@ class VirtualenvUtilsTestCase(CleanFilesTestCase):
         expected_args = {
             "cmd": [
                 "/opt/stackstorm/virtualenvs/dummy_pack_tests/bin/pip",
-                "--proxy",
-                "https://192.168.1.5:8080",
                 "install",
                 "six>=1.9.0",
             ],
-            "env": {},
+            "env": {
+                "http_proxy": "https://192.168.1.5:8080",
+                "HTTP_PROXY": "https://192.168.1.5:8080",
+                "https_proxy": "https://192.168.1.5:8080",
+                "HTTPS_PROXY": "https://192.168.1.5:8080",
+            },
         }
         virtualenvs.run_command.assert_called_once_with(**expected_args)
 
@@ -300,14 +309,17 @@ class VirtualenvUtilsTestCase(CleanFilesTestCase):
         expected_args = {
             "cmd": [
                 "/opt/stackstorm/virtualenvs/dummy_pack_tests/bin/pip",
-                "--proxy",
-                "http://192.168.1.5:8080",
                 "install",
                 "-U",
                 "-r",
                 requirements_file_path,
             ],
-            "env": {},
+            "env": {
+                "http_proxy": "http://192.168.1.5:8080",
+                "HTTP_PROXY": "http://192.168.1.5:8080",
+                "https_proxy": "http://192.168.1.5:8080",
+                "HTTPS_PROXY": "http://192.168.1.5:8080",
+            },
         }
         virtualenvs.run_command.assert_called_once_with(**expected_args)
 
@@ -332,8 +344,6 @@ class VirtualenvUtilsTestCase(CleanFilesTestCase):
         expected_args = {
             "cmd": [
                 "/opt/stackstorm/virtualenvs/dummy_pack_tests/bin/pip",
-                "--proxy",
-                "https://192.168.1.5:8080",
                 "--cert",
                 "/etc/ssl/certs/mitmproxy-ca.pem",
                 "install",
@@ -341,7 +351,12 @@ class VirtualenvUtilsTestCase(CleanFilesTestCase):
                 "-r",
                 requirements_file_path,
             ],
-            "env": {},
+            "env": {
+                "http_proxy": "https://192.168.1.5:8080",
+                "HTTP_PROXY": "https://192.168.1.5:8080",
+                "https_proxy": "https://192.168.1.5:8080",
+                "HTTPS_PROXY": "https://192.168.1.5:8080",
+            },
         }
         virtualenvs.run_command.assert_called_once_with(**expected_args)
 
@@ -366,16 +381,52 @@ class VirtualenvUtilsTestCase(CleanFilesTestCase):
         expected_args = {
             "cmd": [
                 "/opt/stackstorm/virtualenvs/dummy_pack_tests/bin/pip",
-                "--proxy",
-                "https://192.168.1.5:8080",
                 "install",
                 "-U",
                 "-r",
                 requirements_file_path,
             ],
-            "env": {},
+            "env": {
+                "http_proxy": "https://192.168.1.5:8080",
+                "HTTP_PROXY": "https://192.168.1.5:8080",
+                "https_proxy": "https://192.168.1.5:8080",
+                "HTTPS_PROXY": "https://192.168.1.5:8080",
+            },
         }
         virtualenvs.run_command.assert_called_once_with(**expected_args)
+
+    @mock.patch.object(
+        virtualenvs, "run_command", mock.MagicMock(return_value=(0, "", ""))
+    )
+    def test_pip_install_respects_per_invocation_proxy_and_no_proxy(self):
+        proxy_config = {
+            "http_proxy": "http://http-proxy.example.invalid:8080",
+            "https_proxy": "https://https-proxy.example.invalid:8443",
+            "no_proxy": ".internal.example.invalid",
+            "proxy_ca_bundle_path": "/tmp/test-ca.pem",
+        }
+        inherited = {
+            "http_proxy": "http://old.example.invalid:80",
+            "HTTPS_PROXY": "https://old.example.invalid:443",
+            "NO_PROXY": "unrelated.example.invalid",
+            "PYTHONPATH": "/tmp/parent",
+        }
+        with mock.patch.dict(os.environ, inherited, clear=True):
+            install_requirement("/tmp/pack", "six", proxy_config=proxy_config)
+            install_requirements(
+                "/tmp/pack", "/tmp/requirements.txt", proxy_config=proxy_config
+            )
+            self.assertEqual(dict(os.environ), inherited)
+        for call in virtualenvs.run_command.call_args_list:
+            kwargs = call[1]
+            self.assertNotIn("--proxy", kwargs["cmd"])
+            self.assertEqual(kwargs["cmd"][1:3], ["--cert", "/tmp/test-ca.pem"])
+            self.assertEqual(kwargs["env"]["http_proxy"], proxy_config["http_proxy"])
+            self.assertEqual(kwargs["env"]["HTTPS_PROXY"], proxy_config["https_proxy"])
+            self.assertEqual(kwargs["env"]["no_proxy"], proxy_config["no_proxy"])
+            self.assertEqual(kwargs["env"]["NO_PROXY"], proxy_config["no_proxy"])
+            self.assertNotIn("PYTHONPATH", kwargs["env"])
+        self.assertEqual(virtualenvs.run_command.call_count, 2)
 
     def assertVirtualenvExists(self, virtualenv_dir):
         self.assertTrue(os.path.exists(virtualenv_dir))

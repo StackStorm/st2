@@ -329,25 +329,16 @@ def install_requirements(
     pip_opts = cfg.CONF.actionrunner.pip_opts or []
     cmd = [pip_path]
 
+    env = get_env_for_subprocess_command()
     if proxy_config:
+        apply_pip_proxy_config(env, proxy_config)
         cert = proxy_config.get("proxy_ca_bundle_path", None)
-        https_proxy = proxy_config.get("https_proxy", None)
-        http_proxy = proxy_config.get("http_proxy", None)
-
-        if http_proxy:
-            cmd.extend(["--proxy", http_proxy])
-
-        if https_proxy:
-            cmd.extend(["--proxy", https_proxy])
-
         if cert:
             cmd.extend(["--cert", cert])
 
     cmd.append("install")
     cmd.extend(pip_opts)
     cmd.extend(["-U", "-r", requirements_file_path])
-
-    env = get_env_for_subprocess_command()
 
     logger.debug(
         "Installing requirements from file %s with command %s.",
@@ -383,24 +374,16 @@ def install_requirement(virtualenv_path, requirement, proxy_config=None, logger=
     pip_opts = cfg.CONF.actionrunner.pip_opts or []
     cmd = [pip_path]
 
+    env = get_env_for_subprocess_command()
     if proxy_config:
+        apply_pip_proxy_config(env, proxy_config)
         cert = proxy_config.get("proxy_ca_bundle_path", None)
-        https_proxy = proxy_config.get("https_proxy", None)
-        http_proxy = proxy_config.get("http_proxy", None)
-
-        if http_proxy:
-            cmd.extend(["--proxy", http_proxy])
-
-        if https_proxy:
-            cmd.extend(["--proxy", https_proxy])
-
         if cert:
             cmd.extend(["--cert", cert])
 
     cmd.append("install")
     cmd.extend(pip_opts)
     cmd.extend([requirement])
-    env = get_env_for_subprocess_command()
     logger.debug(
         "Installing requirement %s with command %s.", requirement, " ".join(cmd)
     )
@@ -416,6 +399,26 @@ def install_requirement(virtualenv_path, requirement, proxy_config=None, logger=
         )
 
     return True
+
+
+def apply_pip_proxy_config(env, proxy_config):
+    """Apply per-invocation proxy settings to a copied pip environment.
+
+    An explicit ``pip --proxy`` populates the session proxy map and can ignore
+    ``no_proxy`` when Requests merges environment settings. Retain the previous
+    single-proxy fallback for both schemes; if both are configured, use each
+    scheme's own value. Keep inherited exclusions unless explicitly overridden.
+    """
+    http_proxy = proxy_config.get("http_proxy")
+    https_proxy = proxy_config.get("https_proxy")
+    overrides = {"no_proxy": proxy_config.get("no_proxy")}
+    if http_proxy or https_proxy:
+        overrides["http_proxy"] = http_proxy or https_proxy
+        overrides["https_proxy"] = https_proxy or http_proxy
+    for name, value in overrides.items():
+        if value is not None:
+            env[name] = value
+            env[name.upper()] = value
 
 
 def get_env_for_subprocess_command():
