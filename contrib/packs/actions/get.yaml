@@ -11,6 +11,5 @@ parameters:
     required: true
   branch:
     type: "string"
-    description: "The primary branch of this pack repo"
+    description: "Primary branch to compare against. Defaults to the local origin default branch."
     required: false
-    default: "master"

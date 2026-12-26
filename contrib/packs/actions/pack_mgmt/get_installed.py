@@ -19,7 +19,7 @@ import yaml
 import six
 
 from git.repo import Repo
-from git.exc import InvalidGitRepositoryError
+from git.exc import GitCommandError, InvalidGitRepositoryError
 
 from st2common.runners.base_action import Action
 from st2common.content.utils import get_packs_base_paths
@@ -29,11 +29,12 @@ from st2common.constants.pack import MANIFEST_FILE_NAME
 class GetInstalled(Action):
     """Get information about installed pack."""
 
-    def run(self, pack, branch):
+    def run(self, pack, branch=None):
         """
         :param pack: Installed Pack Name to get info about
         :type pack: ``str``
-        :type branch: ``str``
+        :param branch: Primary branch to compare against, if explicitly selected.
+        :type branch: ``str`` or None
         """
         packs_base_paths = get_packs_base_paths()
 
@@ -70,20 +71,50 @@ class GetInstalled(Action):
                 repo.git.status().split("\n")[0],
                 "\n".join([remote.url for remote in repo.remotes]),
             )
-            ahead_behind = repo.git.rev_list(
-                "--left-right", "--count", f"HEAD...origin/{branch}"
-            ).split()
-            # Dear god.
-            if ahead_behind != ["0", "0"]:
-                git_status += "\n\n"
-                git_status += "%s commits ahead " if ahead_behind[0] != "0" else ""
-                git_status += "and " if "0" not in ahead_behind else ""
-                git_status += "%s commits behind " if ahead_behind[1] != "0" else ""
-                git_status += "origin/master."
+            target = f"origin/{branch}" if branch else self._default_origin_ref(repo)
+            if target is not None:
+                ahead, behind = repo.git.rev_list(
+                    "--left-right", "--count", f"HEAD...{target}"
+                ).split()
+                changes = []
+                if ahead != "0":
+                    changes.append(f"{ahead} commits ahead")
+                if behind != "0":
+                    changes.append(f"{behind} commits behind")
+                if changes:
+                    git_status += "\n\n" + " and ".join(changes) + f" {target}."
         except InvalidGitRepositoryError:
             git_status = None
 
         return {"pack": details, "git_status": git_status}
+
+    def _default_origin_ref(self, repo):
+        """Return a local ref for the origin primary branch without network requests."""
+        try:
+            refs = {ref.name for ref in repo.remotes.origin.refs}
+        except AttributeError:
+            return None
+
+        try:
+            default = repo.git.symbolic_ref("--short", "refs/remotes/origin/HEAD")
+        except GitCommandError:
+            default = None
+        if default in refs:
+            return default
+
+        # Existing repositories may not have a local origin/HEAD symref.
+        # Preserve the historical master comparison when available.
+        if "origin/master" in refs:
+            return "origin/master"
+        try:
+            tracking = repo.active_branch.tracking_branch()
+        except TypeError:
+            tracking = None  # Detached HEAD.
+        if tracking is not None and tracking.name in refs:
+            return tracking.name
+        if len(refs - {"origin/HEAD"}) == 1:
+            return next(iter(refs - {"origin/HEAD"}))
+        return None
 
     def _parse_yaml_file(self, file_path):
         with open(file_path) as data_file:
