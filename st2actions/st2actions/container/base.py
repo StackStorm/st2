@@ -140,7 +140,7 @@ class RunnerContainer(object):
                 and not action_completed
             ):
                 queries.setup_query(runner.liveaction.id, runner.runner_type, context)
-        except:
+        except Exception:
             _, ex, tb = sys.exc_info()
             # mark execution as failed.
             status = action_constants.LIVEACTION_STATUS_FAILED
@@ -191,7 +191,7 @@ class RunnerContainer(object):
             runner.liveaction = self._update_status(
                 runner.liveaction.id, status, result, context
             )
-        except:
+        except Exception:
             _, ex, tb = sys.exc_info()
             # include the error message and traceback to try and provide some hints.
             result = {
@@ -221,7 +221,7 @@ class RunnerContainer(object):
                 "Performing pause for runner: %s", (runner.runner_id), extra=extra
             )
             (status, result, context) = runner.pause()
-        except:
+        except Exception:
             _, ex, tb = sys.exc_info()
             # include the error message and traceback to try and provide some hints.
             status = action_constants.LIVEACTION_STATUS_FAILED
@@ -262,7 +262,7 @@ class RunnerContainer(object):
                 and not action_completed
             ):
                 queries.setup_query(runner.liveaction.id, runner.runner_type, context)
-        except:
+        except Exception:
             _, ex, tb = sys.exc_info()
             # include the error message and traceback to try and provide some hints.
             status = action_constants.LIVEACTION_STATUS_FAILED
@@ -309,7 +309,7 @@ class RunnerContainer(object):
         if not is_async_runner or (is_async_runner and action_completed):
             try:
                 self._delete_auth_token(runner.auth_token)
-            except:
+            except Exception:
                 LOG.exception("Unable to clean-up auth_token.")
 
             return True
