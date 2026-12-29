@@ -17,8 +17,6 @@ from __future__ import absolute_import
 
 import six
 
-import datetime
-
 __all__ = ["to_human_time_from_seconds"]
 
 if six.PY3:
@@ -68,14 +66,12 @@ def _get_human_time(seconds):
     if isinstance(seconds, float):
         seconds = long_int(round(seconds))  # Let's lose microseconds.
 
-    timedelta = datetime.timedelta(seconds=seconds)
-    offset_date = datetime.datetime(1, 1, 1) + timedelta
-
-    years = offset_date.year - 1
-    days = offset_date.day - 1
-    hours = offset_date.hour
-    mins = offset_date.minute
-    secs = offset_date.second
+    # A year is counted as 365 days. Days are not split into months, so
+    # e.g. 40 days is "40d0h0m0s".
+    mins, secs = divmod(seconds, 60)
+    hours, mins = divmod(mins, 60)
+    days, hours = divmod(hours, 24)
+    years, days = divmod(days, 365)
 
     time_parts = [years, days, hours, mins, secs]
 
