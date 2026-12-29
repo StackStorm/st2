@@ -32,6 +32,7 @@ Fixed
 * Enforce RBAC and secret masking on ``GET /v1/executions/<id>/result``. #6423 (by @masover-rubrik)
 * Enforce RBAC on each descendant returned by ``GET /v1/executions/<id>/children``. #6424 (by @masover-rubrik)
 * Enforce secret masking on ``GET /v1/executions/<id>/attribute/result``. #6424 (by @masover-rubrik)
+* Fix ``to_human_time_from_seconds`` dropping whole months from durations of 31 days or more: 31 days was shown as ``0s`` and 40 days as ``9d0h0m0s``. (by @akhandagrwl-29)
 
 Changed
 ~~~~~~~
