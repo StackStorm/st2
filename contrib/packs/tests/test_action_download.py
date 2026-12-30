@@ -20,10 +20,6 @@ import mock
 import shutil
 import tempfile
 import hashlib
-import sys
-
-# TODO: Move keywords directly to hashlib.md5 call as part of dropping py3.8.
-hashlib_kwargs = {} if sys.version_info[0:2] < (3, 9) else {"usedforsecurity": False}
 
 from st2common.util.monkey_patch import use_select_poll_workaround
 
@@ -33,11 +29,13 @@ from lockfile import LockFile
 from lockfile import LockTimeout
 from git.repo import Repo
 from gitdb.exc import BadName
+from oslo_config import cfg
 from st2common.services import packs as pack_service
 from st2tests.base import BaseActionTestCase
 
 import st2common.util.pack_management
 from st2common.util.pack_management import eval_repo_url
+from st2common.util.pack_management import get_pack_lock_path
 
 from pack_mgmt.download import DownloadGitRepoAction
 
@@ -136,6 +134,13 @@ class DownloadGitRepoActionTestCase(BaseActionTestCase):
         self.expand_user = expand_user.start()
 
         self.repo_base = tempfile.mkdtemp()
+        self.base_path = tempfile.mkdtemp()
+
+        if "system" in cfg.CONF:
+            cfg.CONF.set_override(
+                name="base_path", override=self.base_path, group="system"
+            )
+            self.addCleanup(cfg.CONF.clear_override, name="base_path", group="system")
 
         self.repo_instance = mock.MagicMock()
         type(self.repo_instance).active_branch = mock.Mock()
@@ -153,14 +158,15 @@ class DownloadGitRepoActionTestCase(BaseActionTestCase):
 
     def tearDown(self):
         shutil.rmtree(self.repo_base)
+        shutil.rmtree(self.base_path)
         shutil.rmtree(self.expand_user())
 
     def test_run_pack_download(self):
         action = self.get_action_instance()
         result = action.run(packs=["test"], abs_repo_base=self.repo_base)
-        temp_dir = hashlib.md5(
-            PACK_INDEX["test"]["repo_url"].encode(), **hashlib_kwargs
-        ).hexdigest()  # nosec. remove nosec after py3.8 drop
+        temp_dir = hashlib.sha256(
+            PACK_INDEX["test"]["repo_url"].encode("utf-8")
+        ).hexdigest()
 
         self.assertEqual(result, {"test": "Success."})
         self.clone_from.assert_called_once_with(
@@ -181,12 +187,8 @@ class DownloadGitRepoActionTestCase(BaseActionTestCase):
             abs_repo_base=self.repo_base,
         )
         temp_dirs = [
-            hashlib.md5(
-                PACK_INDEX["test2"]["repo_url"].encode(), **hashlib_kwargs
-            ).hexdigest(),  # nosec. remove nosec after py3.8 drop
-            hashlib.md5(
-                PACK_INDEX["test4"]["repo_url"].encode(), **hashlib_kwargs
-            ).hexdigest(),  # nosec. remove nosec after py3.8 drop
+            hashlib.sha256(PACK_INDEX["test2"]["repo_url"].encode("utf-8")).hexdigest(),
+            hashlib.sha256(PACK_INDEX["test4"]["repo_url"].encode("utf-8")).hexdigest(),
         ]
 
         self.assertEqual(result, {"test2": "Success.", "test4": "Success."})
@@ -215,12 +217,8 @@ class DownloadGitRepoActionTestCase(BaseActionTestCase):
         action = self.get_action_instance()
         result = action.run(packs=["test", "test2"], abs_repo_base=self.repo_base)
         temp_dirs = [
-            hashlib.md5(
-                PACK_INDEX["test"]["repo_url"].encode(), **hashlib_kwargs
-            ).hexdigest(),  # nosec. remove nosec after py3.8 drop
-            hashlib.md5(
-                PACK_INDEX["test2"]["repo_url"].encode(), **hashlib_kwargs
-            ).hexdigest(),  # nosec. remove nosec after py3.8 drop
+            hashlib.sha256(PACK_INDEX["test"]["repo_url"].encode("utf-8")).hexdigest(),
+            hashlib.sha256(PACK_INDEX["test2"]["repo_url"].encode("utf-8")).hexdigest(),
         ]
 
         self.assertEqual(result, {"test": "Success.", "test2": "Success."})
@@ -257,9 +255,7 @@ class DownloadGitRepoActionTestCase(BaseActionTestCase):
 
     def test_run_pack_lock_is_already_acquired(self):
         action = self.get_action_instance()
-        temp_dir = hashlib.md5(
-            PACK_INDEX["test"]["repo_url"].encode(), **hashlib_kwargs
-        ).hexdigest()  # nosec. remove nosec after py3.8 drop
+        lock_path = get_pack_lock_path(PACK_INDEX["test"]["repo_url"])
 
         original_acquire = LockFile.acquire
 
@@ -269,7 +265,7 @@ class DownloadGitRepoActionTestCase(BaseActionTestCase):
         LockFile.acquire = mock_acquire
 
         try:
-            lock_file = LockFile("/tmp/%s" % (temp_dir))
+            lock_file = LockFile(lock_path)
 
             # Acquire a lock (file) so acquire inside download will fail
             with open(lock_file.lock_file, "w") as fp:
@@ -290,9 +286,7 @@ class DownloadGitRepoActionTestCase(BaseActionTestCase):
     def test_run_pack_lock_is_already_acquired_force_flag(self):
         # Lock is already acquired but force is true so it should be deleted and released
         action = self.get_action_instance()
-        temp_dir = hashlib.md5(
-            PACK_INDEX["test"]["repo_url"].encode(), **hashlib_kwargs
-        ).hexdigest()  # nosec. remove nosec after py3.8 drop
+        lock_path = get_pack_lock_path(PACK_INDEX["test"]["repo_url"])
 
         original_acquire = LockFile.acquire
 
@@ -302,7 +296,7 @@ class DownloadGitRepoActionTestCase(BaseActionTestCase):
         LockFile.acquire = mock_acquire
 
         try:
-            lock_file = LockFile("/tmp/%s" % (temp_dir))
+            lock_file = LockFile(lock_path)
 
             # Acquire a lock (file) so acquire inside download will fail
             with open(lock_file.lock_file, "w") as fp:
@@ -700,9 +694,9 @@ class DownloadGitRepoActionTestCase(BaseActionTestCase):
     def test_run_pack_download_with_tag(self):
         action = self.get_action_instance()
         result = action.run(packs=["test"], abs_repo_base=self.repo_base)
-        temp_dir = hashlib.md5(
-            PACK_INDEX["test"]["repo_url"].encode(), **hashlib_kwargs
-        ).hexdigest()  # nosec. remove nosec after py3.8 drop
+        temp_dir = hashlib.sha256(
+            PACK_INDEX["test"]["repo_url"].encode("utf-8")
+        ).hexdigest()
 
         self.assertEqual(result, {"test": "Success."})
         self.clone_from.assert_called_once_with(
