@@ -25,6 +25,8 @@ import six
 from six.moves import range
 from oslo_config import cfg
 import shutil
+import stat
+import tempfile
 import yaml
 
 from st2common import log as logging
@@ -318,6 +320,11 @@ def delete_action_files_from_pack(pack_name, entry_point, metadata_file):
 
 
 def _clone_content_to_destination_file(source_file, destination_file):
+    if os.path.islink(source_file):
+        raise ValueError('Refusing to copy from symlink "%s".' % source_file)
+    if os.path.islink(destination_file):
+        raise ValueError('Refusing to copy to symlink "%s".' % destination_file)
+
     try:
         shutil.copy(src=source_file, dst=destination_file)
     except PermissionError:
@@ -422,41 +429,205 @@ def clone_action_db(source_action_db, dest_pack, dest_action):
     return dest_action_db
 
 
-def temp_backup_action_files(pack_base_path, metadata_file, entry_point, temp_sub_dir):
-    temp_dir_path = "/tmp/%s" % temp_sub_dir
-    os.mkdir(temp_dir_path)
-    actions_dir = os.path.join(temp_dir_path, "actions")
-    os.mkdir(actions_dir)
-    temp_metadata_file_path = os.path.join(temp_dir_path, metadata_file)
-    dest_metadata_file_path = os.path.join(pack_base_path, metadata_file)
-    _clone_content_to_destination_file(
-        source_file=dest_metadata_file_path, destination_file=temp_metadata_file_path
+def _validate_temp_prefix(temp_sub_dir):
+    if not temp_sub_dir:
+        return "st2-action-backup-"
+
+    if not isinstance(temp_sub_dir, six.string_types):
+        raise ValueError("Temporary directory prefix must be a string.")
+
+    invalid_chars = {os.path.sep, "/", "\\", "\x00"}
+    if os.path.altsep:
+        invalid_chars.add(os.path.altsep)
+
+    if (
+        os.path.isabs(temp_sub_dir)
+        or ".." in temp_sub_dir
+        or any(ch in temp_sub_dir for ch in invalid_chars)
+    ):
+        raise ValueError('Invalid temporary directory prefix "%s".' % temp_sub_dir)
+
+    return "st2-action-backup-%s-" % temp_sub_dir
+
+
+def _validate_temp_dir_path(temp_dir_path, must_exist=True):
+    if not temp_dir_path or not isinstance(temp_dir_path, six.string_types):
+        raise ValueError("Temporary directory path must be a non-empty string.")
+
+    if "\x00" in temp_dir_path or not os.path.isabs(temp_dir_path):
+        raise ValueError('Invalid temporary directory path "%s".' % temp_dir_path)
+
+    raw_parts = temp_dir_path.replace("\\", "/").split("/")
+    if ".." in raw_parts:
+        raise ValueError(
+            'Invalid temporary directory path "%s": path traversal is not allowed.'
+            % temp_dir_path
+        )
+
+    normalized = os.path.normpath(temp_dir_path)
+    normalized_real = os.path.realpath(normalized)
+    if normalized == os.path.sep or normalized_real == os.path.sep:
+        raise ValueError('Refusing to operate on root directory "%s".' % temp_dir_path)
+
+    temp_root = os.path.normpath(tempfile.gettempdir())
+    temp_root_real = os.path.realpath(temp_root)
+    if normalized_real == temp_root_real:
+        raise ValueError(
+            'Refusing to operate on system temporary directory "%s".' % temp_dir_path
+        )
+
+    parent_dir = os.path.dirname(normalized)
+    parent_real = os.path.realpath(parent_dir)
+    if parent_dir not in (temp_root, temp_root_real) or parent_real != temp_root_real:
+        raise ValueError(
+            'Temporary directory path "%s" must be a direct child of "%s".'
+            % (temp_dir_path, temp_root)
+        )
+
+    try:
+        st = os.lstat(normalized)
+    except FileNotFoundError:
+        if must_exist:
+            raise ValueError('Temporary directory "%s" does not exist.' % temp_dir_path)
+        return None
+
+    if stat.S_ISLNK(st.st_mode):
+        raise ValueError(
+            'Temporary directory path "%s" must not be a symlink.' % temp_dir_path
+        )
+
+    if not stat.S_ISDIR(st.st_mode):
+        raise ValueError(
+            'Temporary directory path "%s" is not a directory.' % temp_dir_path
+        )
+
+    if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
+        raise PermissionError(
+            'Temporary directory "%s" is not owned by the current user.' % temp_dir_path
+        )
+
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        raise PermissionError(
+            'Temporary directory "%s" must have 0700 permissions.' % temp_dir_path
+        )
+
+    return normalized
+
+
+def _resolve_safe_subpath(base_dir, rel_path, label="path"):
+    base_normalized = os.path.normpath(base_dir)
+    if os.path.islink(base_normalized):
+        raise ValueError('Refusing to follow symlink "%s".' % base_dir)
+
+    if not rel_path or not isinstance(rel_path, six.string_types):
+        raise ValueError('Invalid %s "%s".' % (label, rel_path))
+
+    if "\x00" in rel_path or os.path.isabs(rel_path):
+        raise ValueError('Invalid %s "%s".' % (label, rel_path))
+
+    parts = [part for part in rel_path.replace("\\", "/").split("/") if part]
+    if not parts or ".." in parts:
+        raise ValueError(
+            'Invalid %s "%s": path traversal is not allowed.' % (label, rel_path)
+        )
+
+    current = base_normalized
+    for part in parts:
+        current = os.path.join(current, part)
+        if os.path.islink(current):
+            raise ValueError('Refusing to follow symlink "%s".' % current)
+
+    base_real = os.path.realpath(base_normalized)
+    candidate_real = os.path.realpath(current)
+    if (
+        os.path.commonpath([base_real, candidate_real]) != base_real
+        or candidate_real == base_real
+    ):
+        raise ValueError(
+            'Invalid %s "%s": path escapes base directory "%s".'
+            % (label, rel_path, base_dir)
+        )
+
+    return current
+
+
+def temp_backup_action_files(
+    pack_base_path, metadata_file, entry_point, temp_sub_dir=None
+):
+    prefix = _validate_temp_prefix(temp_sub_dir)
+    pack_actions_dir = os.path.join(pack_base_path, "actions")
+    if os.path.islink(pack_actions_dir):
+        raise ValueError('Refusing to follow symlink "%s".' % pack_actions_dir)
+
+    dest_metadata_file_path = _resolve_safe_subpath(
+        pack_base_path, metadata_file, label="metadata_file"
     )
+    dest_entry_point_file_path = None
     if entry_point:
-        entry_point_dir = str(os.path.split(entry_point)[0])
-        if entry_point_dir != "":
-            os.makedirs(os.path.join(actions_dir, entry_point_dir))
-        temp_entry_point_file_path = os.path.join(actions_dir, entry_point)
-        dest_entry_point_file_path = os.path.join(
-            pack_base_path, "actions", entry_point
+        dest_entry_point_file_path = _resolve_safe_subpath(
+            pack_actions_dir, entry_point, label="entry_point"
         )
+
+    temp_dir_path = tempfile.mkdtemp(prefix=prefix)
+    try:
+        actions_dir = os.path.join(temp_dir_path, "actions")
+        os.mkdir(actions_dir, 0o700)
+        if os.path.islink(actions_dir):
+            raise ValueError('Refusing to follow symlink "%s".' % actions_dir)
+        temp_metadata_file_path = _resolve_safe_subpath(
+            temp_dir_path, metadata_file, label="metadata_file"
+        )
+        temp_metadata_parent = os.path.dirname(temp_metadata_file_path)
+        if temp_metadata_parent != temp_dir_path:
+            os.makedirs(temp_metadata_parent, mode=0o700, exist_ok=True)
         _clone_content_to_destination_file(
-            source_file=dest_entry_point_file_path,
-            destination_file=temp_entry_point_file_path,
+            source_file=dest_metadata_file_path,
+            destination_file=temp_metadata_file_path,
         )
+        if entry_point:
+            temp_entry_point_file_path = _resolve_safe_subpath(
+                actions_dir, entry_point, label="entry_point"
+            )
+            entry_point_parent = os.path.dirname(temp_entry_point_file_path)
+            if entry_point_parent != actions_dir:
+                os.makedirs(entry_point_parent, mode=0o700, exist_ok=True)
+            _clone_content_to_destination_file(
+                source_file=dest_entry_point_file_path,
+                destination_file=temp_entry_point_file_path,
+            )
+    except Exception:
+        shutil.rmtree(temp_dir_path, ignore_errors=True)
+        raise
+
+    return temp_dir_path
 
 
-def restore_temp_action_files(pack_base_path, metadata_file, entry_point, temp_sub_dir):
-    temp_dir_path = "/tmp/%s" % temp_sub_dir
-    temp_metadata_file_path = os.path.join(temp_dir_path, metadata_file)
-    dest_metadata_file_path = os.path.join(pack_base_path, metadata_file)
+def restore_temp_action_files(
+    pack_base_path, metadata_file, entry_point, temp_dir_path
+):
+    temp_dir_path = _validate_temp_dir_path(temp_dir_path, must_exist=True)
+    temp_actions_dir = os.path.join(temp_dir_path, "actions")
+    pack_actions_dir = os.path.join(pack_base_path, "actions")
+    if os.path.islink(temp_actions_dir):
+        raise ValueError('Refusing to follow symlink "%s".' % temp_actions_dir)
+    if os.path.islink(pack_actions_dir):
+        raise ValueError('Refusing to follow symlink "%s".' % pack_actions_dir)
+
+    temp_metadata_file_path = _resolve_safe_subpath(
+        temp_dir_path, metadata_file, label="metadata_file"
+    )
+    dest_metadata_file_path = _resolve_safe_subpath(
+        pack_base_path, metadata_file, label="metadata_file"
+    )
     _clone_content_to_destination_file(
         source_file=temp_metadata_file_path, destination_file=dest_metadata_file_path
     )
     if entry_point:
-        temp_entry_point_file_path = os.path.join(temp_dir_path, "actions", entry_point)
-        dest_entry_point_file_path = os.path.join(
-            pack_base_path, "actions", entry_point
+        temp_entry_point_file_path = _resolve_safe_subpath(
+            temp_actions_dir, entry_point, label="entry_point"
+        )
+        dest_entry_point_file_path = _resolve_safe_subpath(
+            pack_actions_dir, entry_point, label="entry_point"
         )
         _clone_content_to_destination_file(
             source_file=temp_entry_point_file_path,
@@ -464,27 +635,29 @@ def restore_temp_action_files(pack_base_path, metadata_file, entry_point, temp_s
         )
 
 
-def remove_temp_action_files(temp_sub_dir):
-    temp_dir_path = "/tmp/%s" % temp_sub_dir
-    if os.path.isdir(temp_dir_path):
-        try:
-            shutil.rmtree(temp_dir_path)
-        except PermissionError:
-            LOG.error(
-                'No permission to delete the "%s" directory',
-                temp_dir_path,
-            )
-            msg = 'No permission to delete the "%s" directory' % (temp_dir_path)
-            raise PermissionError(msg)
-        except Exception as e:
-            LOG.error(
-                'Unable to delete "%s" directory. Exception was "%s"',
-                temp_dir_path,
-                e,
-            )
-            msg = (
-                'The temporary directory "%s" could not be removed from disk, please '
-                "check the logs or ask your StackStorm administrator to check "
-                "and delete the temporary directory manually" % (temp_dir_path)
-            )
-            raise Exception(msg)
+def remove_temp_action_files(temp_dir_path):
+    validated_path = _validate_temp_dir_path(temp_dir_path, must_exist=False)
+    if validated_path is None:
+        return
+
+    try:
+        shutil.rmtree(validated_path)
+    except PermissionError:
+        LOG.error(
+            'No permission to delete the "%s" directory',
+            validated_path,
+        )
+        msg = 'No permission to delete the "%s" directory' % (validated_path)
+        raise PermissionError(msg)
+    except Exception as e:
+        LOG.error(
+            'Unable to delete "%s" directory. Exception was "%s"',
+            validated_path,
+            e,
+        )
+        msg = (
+            'The temporary directory "%s" could not be removed from disk, please '
+            "check the logs or ask your StackStorm administrator to check "
+            "and delete the temporary directory manually" % (validated_path)
+        )
+        raise Exception(msg)

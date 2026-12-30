@@ -20,15 +20,12 @@ Module containing pack management related functions.
 
 from __future__ import absolute_import
 
+import errno
 import os
 import shutil
 import hashlib
 import stat
 import re
-import sys
-
-# TODO: Move keywords directly to hashlib.md5 call as part of dropping py3.8.
-hashlib_kwargs = {} if sys.version_info[0:2] < (3, 9) else {"usedforsecurity": False}
 
 # This test workaround needs to be used before importing git
 from st2common.util.monkey_patch import use_select_poll_workaround
@@ -39,6 +36,7 @@ import six
 from git.repo import Repo
 from gitdb.exc import BadName, BadObject
 from lockfile import LockFile
+from oslo_config import cfg
 from shutil import which as shutil_which
 
 from st2common import log as logging
@@ -58,6 +56,8 @@ from st2common.util.versioning import get_python_version
 
 __all__ = [
     "download_pack",
+    "get_pack_locks_dir",
+    "get_pack_lock_path",
     "get_repo_url",
     "eval_repo_url",
     "apply_pack_owner_group",
@@ -72,6 +72,127 @@ CURRENT_STACKSTORM_VERSION = get_stackstorm_version()
 CURRENT_PYTHON_VERSION = get_python_version()
 
 SUDO_BINARY = shutil_which("sudo")
+
+
+def _get_configured_base_path():
+    try:
+        return cfg.CONF.system.base_path
+    except cfg.NoSuchOptError:
+        return None
+
+
+def _is_world_writable_directory(dir_path):
+    try:
+        st = os.stat(dir_path)
+    except OSError:
+        return False
+    return bool(stat.S_IMODE(st.st_mode) & stat.S_IWOTH)
+
+
+def _validate_private_directory(dir_path):
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    if hasattr(os, "O_DIRECTORY"):
+        flags |= os.O_DIRECTORY
+
+    try:
+        fd = os.open(dir_path, flags)
+    except OSError as e:
+        if e.errno == errno.ELOOP or (
+            e.errno == errno.ENOTDIR and os.path.islink(dir_path)
+        ):
+            raise ValueError(
+                'Refusing to use symlink "%s" as pack lock directory.' % (dir_path)
+            )
+        if e.errno == errno.ENOTDIR:
+            raise ValueError(
+                'Pack lock directory path "%s" is not a directory.' % (dir_path)
+            )
+        raise
+
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISDIR(st.st_mode):
+            raise ValueError(
+                'Pack lock directory path "%s" is not a directory.' % (dir_path)
+            )
+
+        if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
+            raise PermissionError(
+                'Pack lock directory "%s" is not owned by the current user.'
+                % (dir_path)
+            )
+
+        if stat.S_IMODE(st.st_mode) & 0o077:
+            os.fchmod(fd, 0o700)
+    finally:
+        os.close(fd)
+
+
+def _ensure_private_directory(dir_path):
+    try:
+        os.mkdir(dir_path, 0o700)
+    except FileExistsError:
+        pass
+
+    _validate_private_directory(dir_path)
+    return dir_path
+
+
+def get_pack_locks_dir():
+    """
+    Return a private (0700), user-owned, non-symlink lock directory for pack
+    management operations.
+
+    Uses ``<cfg.CONF.system.base_path>/locks`` when configured, non-symlink,
+    non-world-writable, and owned/writable by the current user; otherwise falls
+    back to ``~/.st2packs/locks``.
+    """
+    base_path = _get_configured_base_path()
+    normalized_base = os.path.normpath(base_path) if base_path else None
+
+    if (
+        normalized_base
+        and not os.path.islink(normalized_base)
+        and not _is_world_writable_directory(normalized_base)
+    ):
+        locks_dir = os.path.join(normalized_base, "locks")
+        if os.path.lexists(locks_dir):
+            try:
+                _validate_private_directory(locks_dir)
+                return locks_dir
+            except OSError as e:
+                if not isinstance(e, PermissionError) and e.errno not in (
+                    errno.EACCES,
+                    errno.EPERM,
+                    errno.EROFS,
+                ):
+                    raise
+        elif os.path.isdir(normalized_base):
+            try:
+                return _ensure_private_directory(locks_dir)
+            except OSError as e:
+                if not isinstance(e, PermissionError) and e.errno not in (
+                    errno.EACCES,
+                    errno.EPERM,
+                    errno.EROFS,
+                ):
+                    raise
+
+    user_home = os.path.expanduser("~")
+    st2packs_dir = os.path.join(user_home, ".st2packs")
+    _ensure_private_directory(st2packs_dir)
+    locks_dir = os.path.join(st2packs_dir, "locks")
+    return _ensure_private_directory(locks_dir)
+
+
+def get_pack_lock_path(pack_url):
+    """
+    Return the full lock path (without ``.lock`` suffix) for a pack URL inside
+    the private pack locks directory using a SHA-256 digest.
+    """
+    lock_name = hashlib.sha256(pack_url.encode("utf-8")).hexdigest()
+    locks_dir = get_pack_locks_dir()
+    return os.path.join(locks_dir, lock_name)
 
 
 def download_pack(
@@ -117,11 +238,16 @@ def download_pack(
 
     result = [pack_url, None, None]
 
-    temp_dir_name = hashlib.md5(
-        pack_url.encode(), **hashlib_kwargs
-    ).hexdigest()  # nosec. remove nosec after py3.8 drop
-    lock_file = LockFile("/tmp/%s" % (temp_dir_name))
+    temp_dir_name = hashlib.sha256(pack_url.encode("utf-8")).hexdigest()
+    lock_path = get_pack_lock_path(pack_url=pack_url)
+    lock_file = LockFile(lock_path)
     lock_file_path = lock_file.lock_file
+
+    for candidate in (lock_path, lock_file_path, lock_file.unique_name):
+        if os.path.islink(candidate):
+            raise ValueError(
+                'Refusing to use symlink "%s" for pack lock.' % (candidate)
+            )
 
     if force:
         logger.debug("Force mode is enabled, deleting lock file...")
@@ -133,10 +259,20 @@ def download_pack(
             pass
 
     with lock_file:
-        try:
-            user_home = os.path.expanduser("~")
-            abs_local_path = os.path.join(user_home, ".st2packs", temp_dir_name)
+        user_home = os.path.expanduser("~")
+        st2packs_dir = os.path.join(user_home, ".st2packs")
+        if os.path.islink(st2packs_dir):
+            raise ValueError(
+                'Refusing to use symlink "%s" as pack staging directory.'
+                % (st2packs_dir)
+            )
+        abs_local_path = os.path.join(st2packs_dir, temp_dir_name)
+        if os.path.islink(abs_local_path):
+            raise ValueError(
+                'Refusing to use symlink "%s" as pack staging path.' % (abs_local_path)
+            )
 
+        try:
             if pack_url.startswith("file://"):
                 # Local pack
                 local_pack_directory = os.path.abspath(
@@ -398,6 +534,8 @@ def apply_pack_permissions(pack_path):
 
 def cleanup_repo(abs_local_path):
     # basic lock checking etc?
+    if os.path.islink(abs_local_path):
+        raise ValueError('Refusing to remove symlink "%s".' % (abs_local_path))
     if os.path.isdir(abs_local_path):
         shutil.rmtree(abs_local_path)
 

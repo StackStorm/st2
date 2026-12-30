@@ -17,7 +17,6 @@ import os
 import os.path
 import stat
 import errno
-import uuid
 
 import six
 from mongoengine import ValidationError
@@ -351,6 +350,7 @@ class ActionsController(resource.ContentPackResourceController):
         except ValueValidationException as e:
             abort(http_client.BAD_REQUEST, six.text_type(e))
 
+        temp_dir_path = None
         if dest_action_db:
             if not dest_data.overwrite:
                 msg = "The requested destination action already exists"
@@ -366,17 +366,31 @@ class ActionsController(resource.ContentPackResourceController):
                 options = GenericRequestParam(remove_files=True)
                 dest_metadata_file = dest_action_db["metadata_file"]
                 dest_entry_point = dest_action_db["entry_point"]
-                temp_sub_dir = str(uuid.uuid4())
-                temp_backup_action_files(
+                temp_dir_path = temp_backup_action_files(
                     dest_pack_base_path,
                     dest_metadata_file,
                     dest_entry_point,
-                    temp_sub_dir,
                 )
                 self.delete(options, dest_ref, requester_user)
             except ResourceAccessDeniedError as e:
+                if temp_dir_path:
+                    try:
+                        remove_temp_action_files(temp_dir_path)
+                    except Exception:
+                        LOG.warning(
+                            'Failed to clean up temporary backup directory "%s".',
+                            temp_dir_path,
+                        )
                 abort(http_client.UNAUTHORIZED, six.text_type(e))
             except Exception as e:
+                if temp_dir_path:
+                    try:
+                        remove_temp_action_files(temp_dir_path)
+                    except Exception:
+                        LOG.warning(
+                            'Failed to clean up temporary backup directory "%s".',
+                            temp_dir_path,
+                        )
                 LOG.debug(
                     "Exception encountered during deleting existing destination action. "
                     "Exception was: %s",
@@ -399,7 +413,7 @@ class ActionsController(resource.ContentPackResourceController):
                 "Action cloned. Action.id=%s" % (cloned_dest_action_db.id), extra=extra
             )
             if dest_action_db:
-                remove_temp_action_files(temp_sub_dir)
+                remove_temp_action_files(temp_dir_path)
             return post_response
         except PermissionError as e:
             LOG.error("No permission to clone the action. Exception was %s", e)
@@ -411,7 +425,7 @@ class ActionsController(resource.ContentPackResourceController):
             if post_response.status_code == http_client.CREATED:
                 Action.delete(cloned_dest_action_db)
             if dest_action_db:
-                self._restore_action(dest_action_db, dest_pack_base_path, temp_sub_dir)
+                self._restore_action(dest_action_db, dest_pack_base_path, temp_dir_path)
             abort(http_client.FORBIDDEN, six.text_type(e))
         except Exception as e:
             LOG.error(
@@ -426,7 +440,7 @@ class ActionsController(resource.ContentPackResourceController):
             if post_response.status_code == http_client.CREATED:
                 Action.delete(cloned_dest_action_db)
             if dest_action_db:
-                self._restore_action(dest_action_db, dest_pack_base_path, temp_sub_dir)
+                self._restore_action(dest_action_db, dest_pack_base_path, temp_dir_path)
 
             abort(http_client.INTERNAL_SERVER_ERROR, six.text_type(e))
 
@@ -541,16 +555,16 @@ class ActionsController(resource.ContentPackResourceController):
             }
             self._trigger_dispatcher.dispatch(trigger=trigger, payload=payload)
 
-    def _restore_action(self, action_db, pack_base_path, temp_sub_dir):
+    def _restore_action(self, action_db, pack_base_path, temp_dir_path):
         restore_temp_action_files(
             pack_base_path,
             action_db["metadata_file"],
             action_db["entry_point"],
-            temp_sub_dir,
+            temp_dir_path,
         )
         action_db.id = None
         Action.add_or_update(action_db)
-        remove_temp_action_files(temp_sub_dir)
+        remove_temp_action_files(temp_dir_path)
 
 
 actions_controller = ActionsController()
