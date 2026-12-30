@@ -295,8 +295,8 @@ class PackManagementLockSecurityTestCase(unittest.TestCase):
 
     def test_validate_private_directory_tightens_permissions_via_fchmod(self):
         locks_dir = os.path.join(self.base_path, "locks")
-        os.mkdir(locks_dir, 0o755)
-        os.chmod(locks_dir, 0o755)
+        os.mkdir(locks_dir, 0o740)
+        os.chmod(locks_dir, 0o740)
 
         with mock.patch("os.fchmod", wraps=os.fchmod) as spy_fchmod:
             resolved = pack_management.get_pack_locks_dir()

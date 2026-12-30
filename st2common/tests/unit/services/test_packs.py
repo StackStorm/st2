@@ -1062,7 +1062,7 @@ class CloneActionFilesBackupTestCase(unittest.TestCase):
 
     def test_validate_temp_dir_rejects_broad_permissions_and_parent_symlinks(self):
         broad_dir = tempfile.mkdtemp(prefix="st2-broad-perm-")
-        os.chmod(broad_dir, 0o777)
+        os.chmod(broad_dir, 0o740)
 
         victim_parent = tempfile.mkdtemp(prefix="st2-victim-parent-")
         victim_child = os.path.join(victim_parent, "child")
@@ -1080,7 +1080,7 @@ class CloneActionFilesBackupTestCase(unittest.TestCase):
         os.symlink(valid_dir, direct_symlink)
 
         try:
-            # 1. Directory with group/world permissions (0o777) is rejected
+            # 1. Directory with non-0700 permissions (0o740) is rejected
             with self.assertRaises(PermissionError):
                 restore_temp_action_files(
                     TEST_DEST_PACK_PATH, "actions/a.yaml", "a.py", broad_dir
