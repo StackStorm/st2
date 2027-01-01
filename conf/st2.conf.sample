@@ -144,6 +144,10 @@ host = 127.0.0.1
 # Valid values: zstandard, none
 parameter_result_compression = zstandard
 # password for db login
+# NOTE: If your password contains a "$" character, escape it as "\$" because
+# oslo_config performs $variable interpolation on config values (e.g.:
+# password = mypass\$word). The "\\$" escape is converted to a literal "$".
+# See https://docs.python.org/3/library/string.html#template-strings
 password = None
 # port of db server
 port = 27017
