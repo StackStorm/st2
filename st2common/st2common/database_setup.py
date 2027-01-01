@@ -29,6 +29,12 @@ __all__ = ["db_config", "db_setup", "db_teardown"]
 def db_config():
     username = getattr(cfg.CONF.database, "username", None)
     password = getattr(cfg.CONF.database, "password", None)
+    # NOTE: oslo_config performs string.Template-style interpolation on config
+    # values, so a literal "$" in the database password must be escaped as
+    # "\$" in st2.conf (e.g. password = mypass\$word). Otherwise "$var" is
+    # interpreted as a config variable reference and the password is corrupted,
+    # causing MongoDB auth failures (e.g. "not authorized ... createIndexes").
+    # See https://docs.python.org/3/library/string.html#template-strings
 
     return {
         "db_name": cfg.CONF.database.db_name,

@@ -655,7 +655,10 @@ class IntegrationTestCase(TestCase):
         except psutil.NoSuchProcess:
             status = "exited"
 
-        if status not in ["exited", "zombie"]:
+        # A process killed by a signal (e.g. SIGTERM/SIGKILL) reports status
+        # "terminated" in psutil until it is reaped by the parent. Treat it as
+        # exited since the process is no longer running.
+        if status not in ["exited", "zombie", "terminated"]:
             self.fail('Process with pid "%s" is still running' % (proc.pid))
 
 
