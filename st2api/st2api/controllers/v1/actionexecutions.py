@@ -139,7 +139,7 @@ class ActionExecutionsControllerMixin(BaseRestControllerMixin):
         # Validate that the authenticated user is admin if user query param is provided
         user = liveaction_api.user or requester_user.name
         rbac_utils.assert_user_is_admin_if_user_query_param_is_provided(
-            user_db=requester_user, user=user
+            user_db=requester_user, user=user, require_rbac=True
         )
         try:
             return self._schedule_execution(
