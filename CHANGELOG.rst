@@ -32,6 +32,7 @@ Fixed
 * Enforce RBAC and secret masking on ``GET /v1/executions/<id>/result``. #6423 (by @masover-rubrik)
 * Enforce RBAC on each descendant returned by ``GET /v1/executions/<id>/children``. #6424 (by @masover-rubrik)
 * Enforce secret masking on ``GET /v1/executions/<id>/attribute/result``. #6424 (by @masover-rubrik)
+* Enforce the admin check for the ``user`` field on ``POST /v1/executions`` and ``POST /v1/executions/<id>/re_run`` so non-admin users cannot run actions as another user and read that user's scoped datastore secrets. #6444
 
 Changed
 ~~~~~~~

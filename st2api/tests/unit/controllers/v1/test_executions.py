@@ -831,6 +831,18 @@ class ActionExecutionControllerTestCase(
         self.assertEqual(resp.status_int, 400)
         self.assertIn("Unable to convert st2-context", resp.json["faultstring"])
 
+    def test_post_user_query_param_can_only_be_used_with_rbac(self):
+        liveaction = copy.deepcopy(LIVE_ACTION_1)
+        liveaction["user"] = "foousera"
+
+        resp = self._do_post(liveaction, expect_errors=True)
+
+        expected_error = (
+            '"user" attribute can only be provided by admins when RBAC is enabled'
+        )
+        self.assertEqual(resp.status_int, http_client.FORBIDDEN)
+        self.assertEqual(resp.json["faultstring"], expected_error)
+
     def test_re_run_success(self):
         # Create a new execution
         post_resp = self._do_post(LIVE_ACTION_1)
@@ -850,6 +862,23 @@ class ActionExecutionControllerTestCase(
             "/v1/executions/%s/re_run" % (execution_id), data
         )
         self.assertEqual(re_run_resp.status_int, 201)
+
+    def test_re_run_user_query_param_can_only_be_used_with_rbac(self):
+        # Create a new execution
+        post_resp = self._do_post(LIVE_ACTION_1)
+        self.assertEqual(post_resp.status_int, 201)
+        execution_id = self._get_actionexecution_id(post_resp)
+
+        data = {"user": "foousera"}
+        re_run_resp = self.app.post_json(
+            "/v1/executions/%s/re_run" % (execution_id), data, expect_errors=True
+        )
+
+        expected_error = (
+            '"user" attribute can only be provided by admins when RBAC is enabled'
+        )
+        self.assertEqual(re_run_resp.status_int, http_client.FORBIDDEN)
+        self.assertEqual(re_run_resp.json["faultstring"], expected_error)
 
     def test_re_run_with_delay(self):
         post_resp = self._do_post(LIVE_ACTION_1)
