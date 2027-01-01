@@ -22,6 +22,7 @@ Redis       8.6
 
 Fixed
 ~~~~~
+* Fix database password containing "$" not working - escape "$" as "\$" in st2.conf because oslo_config interpolates $variables. #4797
 * Fix ``st2auth`` returning HTTP 500 on ``POST /tokens`` when running with gevent (``BlockingSwitchOutError``). ``concurrency.wsgi_server()`` passed ``spawn=None`` to gevent's ``WSGIServer`` when no pool was given, which made it run every request in the hub greenlet instead of a greenlet of its own. #6426 (by @jk464 and Claude Sonnet 5.5)
 * Fix ``st2auth`` failing to start with ``[auth] use_ssl = True`` when running with gevent (``TypeError: Expected a regular socket, not SSLSocket``). ``concurrency.wsgi_server()`` now takes ``certfile`` and ``keyfile`` and does the TLS wrapping itself, as gevent requires. #6426 (by @jk464 and Claude Sonnet 5.5)
 * Fix ``TypeError`` when displaying help for actions whose parameters have no ``description`` key. #6375

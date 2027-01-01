@@ -200,7 +200,14 @@ def register_opts(ignore_errors=False):
         cfg.IntOpt("port", default=27017, help="port of db server"),
         cfg.StrOpt("db_name", default="st2", help="name of database"),
         cfg.StrOpt("username", help="username for db login"),
-        cfg.StrOpt("password", help="password for db login", secret=True),
+        cfg.StrOpt(
+            "password",
+            help='password for db login. If your password contains a "$" character, '
+            'escape it as "\\$" because oslo_config interpolates $variables in '
+            "config values (e.g.: password = mypass\\$word). "
+            'See https://docs.python.org/3/library/string.html#template-strings',
+            secret=True,
+        ),
         cfg.IntOpt(
             "connection_timeout",
             default=3 * 1000,
